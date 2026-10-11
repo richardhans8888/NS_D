@@ -152,26 +152,45 @@ def _fail(msg: str) -> RedirectResponse:
     return r
 
 
+def redirect_uri(request: Request | None = None) -> str:
+    """The callback address Google must send the user back to.
+
+    GOOGLE_REDIRECT_URI wins when set. Otherwise it is built from the address the browser actually used
+    (behind Vercel/Render/Cloud Run the proxy passes it in X-Forwarded-Host/Proto), so every domain of the
+    deployment works as long as that exact address is listed in the Google OAuth client.
+    """
+    if config.GOOGLE_REDIRECT_URI_SET or request is None:
+        return config.GOOGLE_REDIRECT_URI
+    h = request.headers
+    host = (h.get("x-forwarded-host") or h.get("host") or "").split(",")[0].strip()
+    if not host:
+        return config.GOOGLE_REDIRECT_URI
+    proto = (h.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
+    if not host.startswith(("localhost", "127.0.0.1")):
+        proto = "https" if config.COOKIE_SECURE else proto
+    return f"{proto}://{host}/api/auth/google/callback"
+
+
 @router.get("/google/start")
-def google_start():
+def google_start(request: Request):
     if not google_enabled():
         return _fail("Google sign-in is not set up yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env.")
     state = secrets.token_urlsafe(24)
-    q = {"client_id": config.GOOGLE_CLIENT_ID, "redirect_uri": config.GOOGLE_REDIRECT_URI,
+    q = {"client_id": config.GOOGLE_CLIENT_ID, "redirect_uri": redirect_uri(request),
          "response_type": "code", "scope": "openid email profile", "state": state, "prompt": "select_account"}
     r = RedirectResponse(GOOGLE_AUTH + "?" + urlencode(q), status_code=303)
-    r.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax")
+    r.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax", secure=config.COOKIE_SECURE)
     return r
 
 
-def _exchange(code: str) -> dict:
+def _exchange(code: str, request: Request | None = None) -> dict:
     """Swap the authorization code for tokens and return the verified ID-token claims."""
     import requests
     from google.auth.transport import requests as g_requests
     from google.oauth2 import id_token
     t = requests.post(GOOGLE_TOKEN, timeout=20, data={
         "code": code, "client_id": config.GOOGLE_CLIENT_ID, "client_secret": config.GOOGLE_CLIENT_SECRET,
-        "redirect_uri": config.GOOGLE_REDIRECT_URI, "grant_type": "authorization_code"})
+        "redirect_uri": redirect_uri(request), "grant_type": "authorization_code"})
     if t.status_code != 200:
         raise ValueError(t.json().get("error_description") or t.text[:200])
     return id_token.verify_oauth2_token(t.json()["id_token"], g_requests.Request(), config.GOOGLE_CLIENT_ID)
@@ -184,7 +203,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     if not state or state != request.cookies.get(STATE_COOKIE):
         return _fail("The sign-in link expired. Please try again.")
     try:
-        claims = _exchange(code)
+        claims = _exchange(code, request)
     except Exception as e:  # noqa: BLE001
         return _fail(f"Could not verify the Google account: {str(e)[:160]}")
     email = (claims.get("email") or "").lower()

@@ -6,7 +6,7 @@ import io
 import json
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import desc, func, select
@@ -55,11 +55,11 @@ def project_dict(p: Project, full: bool = False) -> dict:
 # ------------------------------------------------------------------ system
 
 @router.get("/system")
-def system():
+def system(request: Request):
     s = ee_client.status() if not config.SIMULATE_EE else {"ok": True, "mode": "simulated", "project": config.EE_PROJECT}
-    from .auth import google_enabled
+    from .auth import google_enabled, redirect_uri
     return {"earth_engine": s, "database": dbm.describe(), "simulated": config.SIMULATE_EE,
-            "google_sign_in": google_enabled(), "google_redirect_uri": config.GOOGLE_REDIRECT_URI,
+            "google_sign_in": google_enabled(), "google_redirect_uri": redirect_uri(request),
             "version": "0.2.0", "standards": STANDARDS, "ecosystems": ECOSYSTEMS,
             "defaults": geo.default_params()}
 

@@ -36,6 +36,7 @@ SESSION_DAYS = 30
 # Google sign-in (OAuth 2.0 / OpenID Connect). Empty = button hidden.
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+GOOGLE_REDIRECT_URI_SET = bool(os.getenv("GOOGLE_REDIRECT_URI", "").strip())   # explicit value wins; otherwise built from the request host
 GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", (PUBLIC_URL or "http://localhost:8000") + "/api/auth/google/callback").strip()
 # Optional: only these email domains may sign in with Google, e.g. "nusacarbon.id,binus.ac.id"
 GOOGLE_ALLOWED_DOMAINS = [d.strip().lower() for d in os.getenv("GOOGLE_ALLOWED_DOMAINS", "").split(",") if d.strip()]
