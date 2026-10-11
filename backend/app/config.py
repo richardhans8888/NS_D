@@ -18,7 +18,9 @@ CS_PLUS_THRESHOLD = float(os.getenv("CS_PLUS_THRESHOLD", "0.6"))   # Cloud Score
 # (Supabase / Neon / Cloud SQL), e.g. postgresql://user:pass@host:5432/postgres
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 ON_CLOUD_RUN = bool(os.getenv("K_SERVICE"))          # set by Google Cloud Run
-COOKIE_SECURE = os.getenv("NC_COOKIE_SECURE", "1" if ON_CLOUD_RUN else "") == "1"   # HTTPS-only session cookie
+ON_RENDER = bool(os.getenv("RENDER"))                # set by Render
+PUBLIC_URL = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
+COOKIE_SECURE = os.getenv("NC_COOKIE_SECURE", "1" if (ON_CLOUD_RUN or ON_RENDER) else "") == "1"   # HTTPS-only session cookie
 WARM_LIVE = os.getenv("NC_WARM", "1") == "1"         # background refresh of the live feed
 DATA_DIR = ROOT / "backend" / "data"
 
@@ -32,7 +34,7 @@ SESSION_DAYS = 30
 # Google sign-in (OAuth 2.0 / OpenID Connect). Empty = button hidden.
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
-GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:8000/api/auth/google/callback").strip()
+GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", (PUBLIC_URL or "http://localhost:8000") + "/api/auth/google/callback").strip()
 # Optional: only these email domains may sign in with Google, e.g. "nusacarbon.id,binus.ac.id"
 GOOGLE_ALLOWED_DOMAINS = [d.strip().lower() for d in os.getenv("GOOGLE_ALLOWED_DOMAINS", "").split(",") if d.strip()]
 MAX_AREA_HA = float(os.getenv("MAX_AREA_HA", "300000"))

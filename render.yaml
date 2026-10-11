@@ -1,0 +1,23 @@
+# Render Blueprint: NusaCarbon on Render's free plan (Singapore, next to the Supabase database).
+# Render dashboard → New → Blueprint → pick this repo. Then add the Earth Engine key under
+# Environment → Secret Files as  ee-key.json  (see DEPLOY.md).
+services:
+  - type: web
+    name: nusacarbon
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/ping
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL            # the Supabase Session pooler string from your .env
+        sync: false
+      - key: EE_PROJECT
+        value: lyrical-respect-510101-d5
+      - key: EE_SERVICE_ACCOUNT_KEY  # Render mounts secret files here
+        value: /etc/secrets/ee-key.json
+      - key: GOOGLE_CLIENT_ID        # optional: only for "Sign in with Google"
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false

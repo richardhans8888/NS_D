@@ -67,6 +67,12 @@ def check_page():
     return FileResponse(STATIC / "check.html")
 
 
+@app.get("/api/ping")
+def ping():
+    """Instant liveness check for the hosting platform (no Earth Engine call)."""
+    return {"ok": True}
+
+
 @app.get("/api/health")
 def health(retry: bool = False):
     if config.SIMULATE_EE:
