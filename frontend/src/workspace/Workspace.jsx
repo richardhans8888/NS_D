@@ -220,16 +220,20 @@ export default function Workspace() {
     try {
       await patch(`/api/projects/${id}`, { ecosystem: settings.ecosystem, standard: settings.standard, settings: settings.params ? { params: settings.params } : undefined })
       const j = await post(`/api/projects/${id}/runs`, { geometry, params: settings.params || undefined })
-      setJob(j)
+      if (j.mode === 'deferred') {
+        // serverless hosting: this request does the work (up to 5 min); progress is read from the database
+        post(`/api/jobs/${j.id}/execute`).catch(() => {})
+        setJob({ ...j, status: 'running' })
+      } else setJob(j)
     } catch (e) { toast(e.hint || e.message, { error: true }) }
   }
 
   useEffect(() => {
-    if (!job || job.status !== 'running') return
+    if (!job || !['running', 'queued'].includes(job.status)) return
     const t = setTimeout(async () => {
       try {
         const j = await get(`/api/jobs/${job.id}`)
-        setJob(j)
+        setJob(j.status === 'queued' ? { ...j, status: 'running' } : j)
         if (j.status === 'done') {
           const p = await load()
           setTab('results'); setJob(null)

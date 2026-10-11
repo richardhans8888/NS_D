@@ -31,6 +31,7 @@ from . import config, datasets as D, ee_client
 
 REGIONS = {"indonesia": [94.0, -11.5, 141.5, 6.5], "world": [-180.0, -60.0, 180.0, 75.0]}
 TTL_S = 600
+SERVERLESS_TTL_S = 1800   # Vercel: rebuild the shared snapshot at most every 30 minutes
 UA = {"User-Agent": "NusaCarbon-Private-Technologies/0.3 (environmental research platform)"}
 GEDI_L4B = "LARSE/GEDI/GEDI04_B_002"
 RADIUS_KM = {"volcano": 10, "fire": 5, "earthquake": 20, "flood": 15, "storm": 30,
@@ -878,7 +879,13 @@ def get(region: str = "indonesia", refresh: bool = False) -> dict:
     hit = _cache.get(region)
     if hit and not refresh and time.time() - hit[0] < TTL_S:
         return hit[1]
-    if not hit and not refresh:
+    if config.SERVERLESS and not refresh:   # no background refresh: share one snapshot through the database
+        from .db import kv_get
+        snap, age = kv_get(f"live:{region}")
+        if snap and age is not None and age < SERVERLESS_TTL_S:
+            _cache[region] = (time.time() - age, snap)
+            return snap
+    if not hit and not refresh and not config.SERVERLESS:
         stale = cached_or_none(region)
         if stale:  # show the last snapshot at once, refresh in the background
             _cache[region] = (time.time() - TTL_S + 60, stale)
@@ -890,7 +897,13 @@ def get(region: str = "indonesia", refresh: bool = False) -> dict:
             return hit[1]
         data = build(region)
         _cache[region] = (time.time(), data)
-        (config.CACHE_DIR / f"live-{region}.json").write_text(json.dumps(data))
+        try:
+            (config.CACHE_DIR / f"live-{region}.json").write_text(json.dumps(data))
+        except OSError:
+            pass
+        if config.DATABASE_URL:
+            from .db import kv_set
+            kv_set(f"live:{region}", data)
         return data
 
 
@@ -914,6 +927,9 @@ def cached_or_none(region: str):
             return json.loads(p.read_text())
         except json.JSONDecodeError:
             return None
+    if config.DATABASE_URL:
+        from .db import kv_get
+        return kv_get(f"live:{region}")[0]
     return None
 
 

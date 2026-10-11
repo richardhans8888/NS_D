@@ -25,6 +25,8 @@ def make_engine(url: str):
     url = normalise_url(url)
     if url.startswith("sqlite"):
         return create_engine(url, connect_args={"check_same_thread": False})
+    if config.SERVERLESS:   # many short-lived instances: keep few connections each
+        return create_engine(url, pool_pre_ping=True, pool_size=1, max_overflow=2, pool_recycle=300)
     return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_recycle=1800)
 
 
@@ -128,10 +130,53 @@ class Event(Base):
 Index("ix_projects_user_updated", Project.user_id, Project.updated_at)
 
 
+class KV(Base):
+    """Small shared key-value store: live-map snapshot and analysis progress, so every server instance
+    (including short-lived serverless ones) sees the same state."""
+    __tablename__ = "kv"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(default=now)
+
+
+def kv_get(key: str) -> tuple[dict | None, float | None]:
+    """(value, age in seconds) or (None, None)."""
+    try:
+        with SessionLocal() as s:
+            row = s.get(KV, key)
+            if not row:
+                return None, None
+            t = row.updated_at if row.updated_at.tzinfo else row.updated_at.replace(tzinfo=timezone.utc)
+            return row.value, (now() - t).total_seconds()
+    except Exception:  # noqa: BLE001
+        return None, None
+
+
+def kv_set(key: str, value: dict) -> None:
+    try:
+        with SessionLocal() as s:
+            row = s.get(KV, key)
+            if row:
+                row.value, row.updated_at = value, now()
+            else:
+                s.add(KV(key=key, value=value, updated_at=now()))
+            s.commit()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def create_all(e=None):
     e = e or engine
     Base.metadata.create_all(e)
     migrate(e)
+    if "supabase" in str(e.url):   # keep Supabase's public Data API closed on every table, including new ones
+        from sqlalchemy import text
+        try:
+            with e.begin() as c:
+                for (t,) in c.execute(text("select tablename from pg_tables where schemaname = 'public' and not rowsecurity")):
+                    c.execute(text(f'alter table public."{t}" enable row level security'))
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def migrate(e):

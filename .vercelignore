@@ -1,0 +1,15 @@
+.venv
+.env
+outputs
+reference
+secrets
+carbon-stress-app
+.bin
+backend/.cache
+backend/data
+backend/ml/data
+backend/ml/models
+frontend/node_modules
+frontend/dist
+**/__pycache__
+*.json.key

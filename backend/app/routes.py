@@ -223,10 +223,16 @@ def start_run(pid: str, body: RunIn, u: User = Depends(current_user), db: Sessio
 
 @router.get("/jobs/{jid}")
 def job_status(jid: str, u: User = Depends(current_user)):
-    j = jobs.JOBS.get(jid)
+    j = jobs.get(jid)
     if not j:
         raise HTTPException(404, "Job not found (the server may have restarted).")
-    return jobs.public(j)
+    return j
+
+
+@router.post("/jobs/{jid}/execute")
+def job_execute(jid: str, u: User = Depends(current_user)):
+    """Serverless hosting (Vercel): runs a queued analysis inside this request, up to the 5-minute limit."""
+    return jobs.execute(jid, u.id)
 
 
 @router.get("/projects/{pid}/runs/{rid}")

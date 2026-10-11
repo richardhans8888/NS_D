@@ -19,9 +19,11 @@ CS_PLUS_THRESHOLD = float(os.getenv("CS_PLUS_THRESHOLD", "0.6"))   # Cloud Score
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 ON_CLOUD_RUN = bool(os.getenv("K_SERVICE"))          # set by Google Cloud Run
 ON_RENDER = bool(os.getenv("RENDER"))                # set by Render
-PUBLIC_URL = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
-COOKIE_SECURE = os.getenv("NC_COOKIE_SECURE", "1" if (ON_CLOUD_RUN or ON_RENDER) else "") == "1"   # HTTPS-only session cookie
-WARM_LIVE = os.getenv("NC_WARM", "1") == "1"         # background refresh of the live feed
+SERVERLESS = bool(os.getenv("VERCEL"))               # Vercel: no always-on process, read-only disk except /tmp
+PUBLIC_URL = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL")
+              or (f"https://{os.getenv('VERCEL_PROJECT_PRODUCTION_URL')}" if os.getenv("VERCEL_PROJECT_PRODUCTION_URL") else "")).rstrip("/")
+COOKIE_SECURE = os.getenv("NC_COOKIE_SECURE", "1" if (ON_CLOUD_RUN or ON_RENDER or SERVERLESS) else "") == "1"   # HTTPS-only session cookie
+WARM_LIVE = os.getenv("NC_WARM", "0" if SERVERLESS else "1") == "1"         # background refresh of the live feed
 DATA_DIR = ROOT / "backend" / "data"
 
 # Development only: serve generated sample results instead of calling Earth
@@ -39,8 +41,10 @@ GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", (PUBLIC_URL or "http://lo
 GOOGLE_ALLOWED_DOMAINS = [d.strip().lower() for d in os.getenv("GOOGLE_ALLOWED_DOMAINS", "").split(",") if d.strip()]
 MAX_AREA_HA = float(os.getenv("MAX_AREA_HA", "300000"))
 
-CACHE_DIR = ROOT / "backend" / ".cache"
-OUTPUT_DIR = ROOT / "outputs"
-CACHE_DIR.mkdir(parents=True, exist_ok=True)
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+CACHE_DIR = Path("/tmp/nusacarbon/cache") if SERVERLESS else ROOT / "backend" / ".cache"
+OUTPUT_DIR = Path("/tmp/nusacarbon/outputs") if SERVERLESS else ROOT / "outputs"
+for _d in (CACHE_DIR, DATA_DIR, OUTPUT_DIR):
+    try:
+        _d.mkdir(parents=True, exist_ok=True)
+    except OSError:      # read-only filesystem (serverless): only /tmp is writable
+        pass

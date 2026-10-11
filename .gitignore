@@ -21,3 +21,6 @@ frontend/dist/
 # CNN training data and weights (large; regenerate with train-cnn.sh)
 backend/ml/data/
 backend/ml/models/*.pt
+
+# downloaded tools (share.sh)
+.bin/

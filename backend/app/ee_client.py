@@ -23,7 +23,13 @@ def init(force: bool = False) -> dict:
             return dict(_state)
         try:
             key = config.EE_SERVICE_ACCOUNT_KEY
-            if key:
+            key_json = os.getenv("EE_SERVICE_ACCOUNT_JSON", "").strip()   # the key's contents (Vercel setting)
+            if key_json:
+                email = json.loads(key_json)["client_email"]
+                creds = ee.ServiceAccountCredentials(email, key_data=key_json)
+                ee.Initialize(creds, project=config.EE_PROJECT)
+                mode = f"service account ({email})"
+            elif key:
                 with open(key) as f:
                     email = json.load(f)["client_email"]
                 creds = ee.ServiceAccountCredentials(email, key)
@@ -52,6 +58,8 @@ def require() -> None:
 
 
 def status() -> dict:
+    if config.SERVERLESS and not _state.get("ok") and not _state.get("error"):
+        init()   # serverless: the start-up thread may never have run, so connect on first use
     s = dict(_state)
     s["hint"] = hint(s["error"]) if s["error"] else None
     return s

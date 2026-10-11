@@ -40,12 +40,58 @@ def _step(job, key, status, **extra):
                 s["seconds"] = round(time.time() - s["t0"], 1)
             s["status"] = status
             s.update(extra)
+    _save(job)
+
+
+def _save(job: dict) -> None:
+    """Mirror the job to the database so any server instance can report its progress."""
+    if config.SERVERLESS or config.DATABASE_URL:
+        from .db import kv_set
+        kv_set(f"job:{job['id']}", public(job) | ({"_input": job["_input"]} if job.get("_input") else {}))
+
+
+def get(jid: str) -> dict | None:
+    j = JOBS.get(jid)
+    if j:
+        return public(j)
+    from .db import kv_get
+    v, _ = kv_get(f"job:{jid}")
+    if v:
+        v.pop("_input", None)
+    return v
+
+
+def execute(jid: str, user_id: str) -> dict:
+    """Serverless: run a queued job inside this request (the page polls get() meanwhile)."""
+    from .db import kv_get
+    j = JOBS.get(jid)
+    if j is None:
+        v, _ = kv_get(f"job:{jid}")
+        if not v or v.get("status") != "queued" or not v.get("_input"):
+            return v or {"id": jid, "status": "missing"}
+        inp = v["_input"]
+        j = {k: x for k, x in v.items() if k not in ("_input", "elapsed")}
+        j["started_at"] = time.time()
+        j["status"] = "running"
+        j["_input"] = None
+        JOBS[jid] = j
+        _run(j, user_id, inp["geometry"], inp["params"])
+    elif j.get("status") == "queued":
+        inp = j.pop("_input")
+        j["status"], j["started_at"] = "running", time.time()
+        _run(j, user_id, inp["geometry"], inp["params"])
+    return public(j)
 
 
 def start(project_id: str, user_id: str, geometry: dict, params: dict) -> dict:
     job = {"id": new_id(), "project_id": project_id, "status": "running", "error": None, "hint": None,
            "run_id": None, "started_at": time.time(), "simulated": config.SIMULATE_EE,
            "steps": [{"key": k, "label": l, "status": "pending"} for k, l in STEPS]}
+    if config.SERVERLESS:   # no background threads after the response: the page calls /jobs/{id}/execute
+        job["status"] = "queued"
+        job["_input"] = {"geometry": geometry, "params": params}
+        _save(job)
+        return public(job) | {"mode": "deferred"}
     with _lock:
         JOBS[job["id"]] = job
     threading.Thread(target=_run, args=(job, user_id, geometry, params), daemon=True).start()
@@ -53,7 +99,7 @@ def start(project_id: str, user_id: str, geometry: dict, params: dict) -> dict:
 
 
 def public(job: dict) -> dict:
-    j = {k: v for k, v in job.items()}
+    j = {k: v for k, v in job.items() if k != "_input"}
     j["steps"] = [{k: v for k, v in s.items() if k != "t0"} for s in job["steps"]]
     j["elapsed"] = round(time.time() - job["started_at"], 1)
     return j
@@ -297,3 +343,4 @@ def _run(job: dict, user_id: str, geometry: dict, params: dict):
         _log_error("run", e, job)
     finally:
         job["finished_at"] = time.time()
+        _save(job)

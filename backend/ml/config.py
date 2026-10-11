@@ -6,8 +6,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 MODEL_DIR = ROOT / "models"
-DATA_DIR.mkdir(exist_ok=True)
-MODEL_DIR.mkdir(exist_ok=True)
+for _d in (DATA_DIR, MODEL_DIR):
+    try:
+        _d.mkdir(exist_ok=True)
+    except OSError:      # read-only filesystem (serverless)
+        pass
 
 PATCH = 128            # pixels per side
 RES_M = 10             # Sentinel-2 native resolution
