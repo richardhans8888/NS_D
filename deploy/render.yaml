@@ -1,5 +1,5 @@
 # Render Blueprint: NusaCarbon on Render's free plan (Singapore, next to the Supabase database).
-# Render dashboard → New → Blueprint → pick this repo. Then add the Earth Engine key under
+# Render dashboard → New → Blueprint → pick this repo and point it at deploy/render.yaml. Then add the Earth Engine key under
 # Environment → Secret Files as  ee-key.json  (see DEPLOY.md).
 services:
   - type: web
