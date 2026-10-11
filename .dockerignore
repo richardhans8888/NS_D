@@ -1,0 +1,15 @@
+.git
+.venv
+.env
+**/__pycache__
+**/.DS_Store
+backend/.cache
+backend/data
+backend/ml/data
+outputs
+reference
+secrets
+carbon-stress-app
+frontend/node_modules
+frontend/dist
+*.json.key

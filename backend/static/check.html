@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stress-test · Earth Engine check</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#f7f7f4;--card:#ffffffee;--ink:#141414;--muted:#6b6b66;--line:#e6e6e0;--green:#14532d;
+        --green2:#15803d;--a:#2563eb;--b:#dc2626;--warn:#b45309;--warnbg:#fff7e6}
+  *{box-sizing:border-box} html,body{margin:0;height:100%;font-family:Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+  #map{position:fixed;inset:0}
+  .panel{position:fixed;top:16px;left:16px;bottom:16px;width:380px;display:flex;flex-direction:column;gap:12px;z-index:500;pointer-events:none}
+  .card{pointer-events:auto;background:var(--card);backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:18px;box-shadow:0 8px 30px #0000001a;padding:14px 16px}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand b{font-size:15px} .brand span{color:var(--muted);font-size:12px}
+  .pill{margin-left:auto;font-size:11px;font-weight:600;padding:4px 10px;border-radius:99px;background:#eee;color:#555;white-space:nowrap}
+  .pill.ok{background:#dcfce7;color:var(--green)} .pill.err{background:#fee2e2;color:#991b1b}
+  .hint{margin-top:10px;font-size:12px;background:var(--warnbg);color:var(--warn);border-radius:10px;padding:8px 10px;display:none;word-break:break-word}
+  .hint a{color:inherit}
+  .tabs{display:flex;gap:4px;background:#f0f0ec;border-radius:12px;padding:3px;margin-bottom:8px}
+  .tabs button{flex:1;border:0;background:none;padding:6px;border-radius:9px;font:500 12px Inter;color:var(--muted);cursor:pointer}
+  .tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px #0001}
+  .list{overflow:auto;flex:1;min-height:120px}
+  .row{display:flex;align-items:center;gap:8px;padding:7px 6px;border-radius:10px;cursor:pointer;font-size:12.5px}
+  .row:hover{background:#f2f2ee} .row.on{background:#e9f5ec}
+  .id{font:600 11px Inter;padding:2px 6px;border-radius:6px;color:#fff}
+  .id.A{background:var(--a)} .id.B{background:var(--b)}
+  .row .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row .n{color:var(--muted);font-variant-numeric:tabular-nums}
+  .dot{width:8px;height:8px;border-radius:50%;background:#ccc;flex:none}
+  .t-excellent{background:#16a34a}.t-workable{background:#84cc16}.t-tight{background:#f59e0b}.t-drop{background:#dc2626}
+  .listcard{display:flex;flex-direction:column;min-height:0;flex:1}
+  h3{margin:0 0 2px;font-size:15px} .sub{color:var(--muted);font-size:12px;margin-bottom:10px}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .stat{padding:8px 10px;border-right:1px solid var(--line)} .stat:last-child{border:0}
+  .stat .k{font-size:10px;letter-spacing:.06em;color:var(--muted);text-transform:uppercase}
+  .stat .v{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums} .stat .u{font-size:11px;color:var(--muted)}
+  .btns{display:flex;gap:8px;margin-top:10px}
+  .btn{flex:1;border:0;border-radius:10px;padding:8px;font:600 12px Inter;cursor:pointer;background:var(--ink);color:#fff}
+  .btn.ghost{background:#f0f0ec;color:var(--ink)} .btn:disabled{opacity:.5;cursor:wait}
+  .warns{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+  .warn{font-size:11.5px;background:var(--warnbg);color:var(--warn);border-radius:8px;padding:6px 8px}
+  .meta{font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.5}
+  .layers{margin-top:10px;max-height:220px;overflow:auto;font-size:12px}
+  .layers .g{font:600 10px Inter;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:8px 0 4px}
+  .layers label{display:flex;gap:6px;align-items:flex-start;padding:3px 0;cursor:pointer}
+  .layers .e{color:#991b1b;font-size:11px}
+  .legend{position:fixed;right:16px;bottom:28px;z-index:500;font-size:11px;display:none}
+  .legend .bar{height:8px;width:180px;border-radius:4px;margin:4px 0}
+  .toast{position:fixed;right:16px;top:16px;z-index:600;font-size:12px;display:none}
+  #detail{display:none}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="panel">
+  <div class="card">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#14532d" stroke-width="1.8" stroke-linecap="round"><path d="M12 22v-8M12 14c-3 0-5-2-5-5M12 14c3 0 5-2 5-5"/><rect x="10" y="5" width="4" height="4" rx="1"/><path d="M12 1.5v1.5M7.5 3.5l1 1M16.5 3.5l-1 1M6 7h1.5M16.5 7H18"/></svg>
+      <div><b>NusaCarbon</b><br><span>Disturbance stress-test · data check</span></div>
+      <span id="pill" class="pill">connecting…</span>
+    </div>
+    <div id="hint" class="hint"></div>
+  </div>
+
+  <div id="detail" class="card">
+    <h3 id="d-name"></h3>
+    <div class="sub" id="d-sub"></div>
+    <div class="stats">
+      <div class="stat"><div class="k">Footprints</div><div class="v" id="s-n">—</div><div class="u" id="s-nu">GEDI L4A</div></div>
+      <div class="stat"><div class="k">Mean AGBD</div><div class="v" id="s-agbd">—</div><div class="u">Mg/ha</div></div>
+      <div class="stat"><div class="k">Verdict</div><div class="v" id="s-tier" style="font-size:15px;padding-top:3px">—</div><div class="u" id="s-adv"></div></div>
+    </div>
+    <div class="btns">
+      <button class="btn" id="b-count">Count footprints</button>
+      <button class="btn ghost" id="b-layers">Load map layers</button>
+    </div>
+    <div class="warns" id="d-warns"></div>
+    <div class="meta" id="d-meta"></div>
+    <div class="layers" id="d-layers"></div>
+  </div>
+
+  <div class="card listcard">
+    <div class="tabs">
+      <button data-f="all" class="on">All 28</button><button data-f="A">Type A · false alarm</button><button data-f="B">Type B · real loss</button>
+    </div>
+    <div class="list" id="list"></div>
+  </div>
+</div>
+
+<div class="card legend" id="legend"></div>
+<div class="card toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const fmt = n => n == null ? '—' : n.toLocaleString('en-US');
+const map = L.map('map', {zoomControl: false}).setView([-2.5, 117], 5);
+L.control.zoom({position: 'bottomright'}).addTo(map);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  {maxZoom: 19, attribution: 'Imagery © Esri · Data: Google Earth Engine, NASA GEDI, ESA Copernicus'}).addTo(map);
+
+let CASES = [], BOXES = {}, sel = null, eeLayers = {}, filter = 'all';
+
+function toast(msg, ms = 2500) {
+  const t = $('#toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(t._h); if (ms) t._h = setTimeout(() => t.style.display = 'none', ms);
+}
+async function api(path) {
+  const r = await fetch(path); const j = await r.json().catch(() => ({}));
+  const d = (j.detail && typeof j.detail === 'object') ? j.detail : j;
+  if (!r.ok) throw Object.assign(new Error(d.error || j.detail || r.statusText), {hint: d.hint});
+  return j;
+}
+function linkify(s) { return (s || '').replace(/(https?:\/\/[^\s)]+)/g, '<a href="$1" target="_blank">$1</a>'); }
+
+async function health(retry = false) {
+  const p = $('#pill'), h = $('#hint');
+  try {
+    const s = await api('/api/health' + (retry ? '?retry=1' : ''));
+    if (s.ok) {
+      p.className = 'pill ok'; p.textContent = 'Earth Engine connected';
+      h.style.display = 'block'; h.style.background = '#ecfdf3'; h.style.color = '#14532d';
+      h.innerHTML = `Project <b>${s.project}</b> · ${s.mode}<br>Last GEDI data: <b>${s.gedi_last_date || '…'}</b>`;
+      return true;
+    }
+    if (!s.error) { p.textContent = 'connecting…'; setTimeout(health, 1500); return false; }
+    p.className = 'pill err'; p.textContent = 'Not connected';
+    h.style.display = 'block';
+    h.innerHTML = `<b>${linkify(s.hint) || 'Earth Engine error'}</b><br><span style="opacity:.8">${s.error.slice(0, 300)}</span>
+      <br><button class="btn ghost" style="margin-top:8px" onclick="health(true)">Retry</button>`;
+  } catch (e) { p.className = 'pill err'; p.textContent = 'API offline'; }
+  return false;
+}
+
+function renderList() {
+  const el = $('#list'); el.innerHTML = '';
+  CASES.filter(c => filter === 'all' || c.type === filter).forEach(c => {
+    const f = c.footprints;
+    const row = document.createElement('div');
+    row.className = 'row' + (sel && sel.id === c.id ? ' on' : '');
+    row.innerHTML = `<span class="id ${c.type}">${c.id}</span><span class="nm" title="${c.name}">${c.name}</span>
+      <span class="n">${f ? fmt(f.footprints) : ''}</span><span class="dot ${f ? 't-' + f.tier : ''}"></span>`;
+    row.onclick = () => select(c.id);
+    el.appendChild(row);
+  });
+}
+
+function drawBoxes() {
+  CASES.forEach(c => {
+    const [w, s, e, n] = c.bounds;
+    const col = c.type === 'A' ? '#2563eb' : '#dc2626';
+    BOXES[c.id] = L.rectangle([[s, w], [n, e]], {color: col, weight: 1.5, fillOpacity: 0.04})
+      .bindTooltip(`${c.id} · ${c.name}`).on('click', () => select(c.id)).addTo(map);
+  });
+}
+
+function showStats(f) {
+  $('#s-n').textContent = f ? fmt(f.footprints) : '—';
+  $('#s-nu').textContent = f && f.footprints_pre_event != null
+    ? `${fmt(f.footprints_pre_event)} before · ${fmt(f.footprints_post_event)} after` : 'GEDI L4A';
+  $('#s-agbd').textContent = f && f.mean_agbd_mg_ha != null ? f.mean_agbd_mg_ha : '—';
+  $('#s-tier').textContent = f ? f.tier : '—';
+  $('#s-adv').textContent = f ? f.advice : 'not counted yet';
+}
+
+function clearLayers() { Object.values(eeLayers).forEach(l => map.removeLayer(l)); eeLayers = {}; $('#legend').style.display = 'none'; }
+
+async function select(id) {
+  sel = CASES.find(c => c.id === id); clearLayers(); renderList();
+  const c = sel; $('#detail').style.display = 'block';
+  $('#d-name').textContent = `${c.id} · ${c.name}`;
+  $('#d-sub').textContent = `Type ${c.type} · ${c.mechanism} · event ${c.event}`;
+  showStats(c.footprints);
+  $('#d-warns').innerHTML = c.flags.warnings.map(w => `<div class="warn">${w}</div>`).join('');
+  const ov = c.overlaps.map(o => `${o.id} (${Math.round(o.fraction * 100)}%)`).join(', ');
+  const w = c.windows;
+  $('#d-meta').innerHTML = `Labels: ${c.flags.label_source}` + (ov ? `<br>Box overlaps: ${ov}` : '') +
+    ['before', 'during', 'after', 'control'].filter(k => w[k]).map(k => `<br>${k}: ${w[k].start} → ${w[k].end}`).join('');
+  $('#d-layers').innerHTML = '';
+  const [W, S, E, N] = c.bounds; map.flyToBounds([[S, W], [N, E]], {duration: 0.8});
+}
+
+$('#b-count').onclick = async () => {
+  if (!sel) return; const b = $('#b-count'); b.disabled = true; b.textContent = 'Counting… (~1 min)';
+  try {
+    const f = await api(`/api/cases/${sel.id}/footprints`);
+    sel.footprints = f; showStats(f); renderList(); toast(`${sel.id}: ${fmt(f.footprints)} footprints in ${f.seconds}s`);
+  } catch (e) { toast('Count failed: ' + (e.hint || e.message), 8000); }
+  b.disabled = false; b.textContent = 'Count footprints';
+};
+
+$('#b-layers').onclick = async () => {
+  if (!sel) return; const b = $('#b-layers'); b.disabled = true; b.textContent = 'Building tiles…';
+  try {
+    const r = await api(`/api/cases/${sel.id}/layers`);
+    clearLayers();
+    const groups = {};
+    r.layers.forEach(l => (groups[l.group] = groups[l.group] || []).push(l));
+    $('#d-layers').innerHTML = Object.entries(groups).map(([g, ls]) => `<div class="g">${g}</div>` + ls.map(l =>
+      l.url ? `<label><input type="checkbox" data-k="${l.key}"> ${l.label}</label>`
+            : `<div class="e">✗ ${l.label}: ${l.error.slice(0, 120)}</div>`).join('')).join('');
+    r.layers.filter(l => l.url).forEach(l => { eeLayers[l.key] = L.tileLayer(l.url, {maxZoom: 19, opacity: 0.9}); eeLayers[l.key]._meta = l; });
+    document.querySelectorAll('#d-layers input').forEach(cb => cb.onchange = () => {
+      const l = eeLayers[cb.dataset.k];
+      if (cb.checked) { l.addTo(map); legend(l._meta); } else map.removeLayer(l);
+    });
+    const first = document.querySelector('#d-layers input[data-k="s2_before"]') || document.querySelector('#d-layers input');
+    if (first) { first.checked = true; first.onchange(); }
+    toast(`${r.layers.filter(l => l.url).length} layers ready`);
+  } catch (e) { toast('Layers failed: ' + (e.hint || e.message), 8000); }
+  b.disabled = false; b.textContent = 'Load map layers';
+};
+
+function legend(m) {
+  const el = $('#legend');
+  if (!m.legend) { el.style.display = 'none'; return; }
+  const g = m.legend;
+  el.innerHTML = `<b>${m.label}</b><div class="bar" style="background:linear-gradient(90deg,${g.palette.join(',')})"></div>
+    <div style="display:flex;justify-content:space-between"><span>${g.min}</span><span>${g.unit}</span><span>${g.max}</span></div>`;
+  el.style.display = 'block';
+}
+
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); filter = b.dataset.f; renderList();
+});
+
+(async () => {
+  health();
+  const r = await api('/api/cases'); CASES = r.cases; drawBoxes(); renderList();
+})();
+</script>
+</body>
+</html>

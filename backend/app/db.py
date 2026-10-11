@@ -1,0 +1,168 @@
+"""Database: local SQLite by default, Postgres (Supabase, Neon, Cloud SQL) when
+DATABASE_URL is set. Same tables, same code."""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from urllib.parse import urlparse
+
+from sqlalchemy import JSON, Float, ForeignKey, Index, String, Text, create_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
+from . import config
+
+
+def normalise_url(url: str) -> str:
+    if not url:
+        return f"sqlite:///{config.DATA_DIR / 'nusacarbon.db'}"
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+def make_engine(url: str):
+    url = normalise_url(url)
+    if url.startswith("sqlite"):
+        return create_engine(url, connect_args={"check_same_thread": False})
+    return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_recycle=1800)
+
+
+engine = make_engine(config.DATABASE_URL)
+SessionLocal = sessionmaker(engine, expire_on_commit=False)
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex[:16]
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    organization: Mapped[str] = mapped_column(String(255), default="")
+    role: Mapped[str] = mapped_column(String(32), default="analyst")
+    password_hash: Mapped[str] = mapped_column(String(255), default="")
+    google_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class AuthSession(Base):
+    __tablename__ = "sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    expires_at: Mapped[datetime] = mapped_column()
+
+
+class Project(Base):
+    __tablename__ = "projects"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="")
+    ecosystem: Mapped[str] = mapped_column(String(64), default="Forest")
+    standard: Mapped[str] = mapped_column(String(128), default="")
+    case_id: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    geometry: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    area_ha: Mapped[float | None] = mapped_column(Float, nullable=True)
+    centroid: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(32), default="draft")   # draft | analysed
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)          # KPIs of the latest run
+    latest_run_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    updated_at: Mapped[datetime] = mapped_column(default=now, onupdate=now)
+
+
+class Run(Base):
+    __tablename__ = "runs"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    geometry: Mapped[dict] = mapped_column(JSON)
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    results: Mapped[dict] = mapped_column(JSON, default=dict)
+    provenance: Mapped[dict] = mapped_column(JSON, default=dict)
+    seconds: Mapped[float] = mapped_column(Float, default=0)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class MiningDataset(Base):
+    """A saved disaster catalogue + its mining results, for research."""
+    __tablename__ = "mining_datasets"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    notes: Mapped[str] = mapped_column(Text, default="")
+    query: Mapped[dict] = mapped_column(JSON, default=dict)
+    params: Mapped[dict] = mapped_column(JSON, default=dict)
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    events: Mapped[list] = mapped_column(JSON, default=list)
+    carbon: Mapped[dict] = mapped_column(JSON, default=dict)
+    n_events: Mapped[float] = mapped_column(Float, default=0)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class Event(Base):
+    """Append-only audit log: who did what to which project, when."""
+    __tablename__ = "events"
+    id: Mapped[str] = mapped_column(String(16), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(16), index=True)
+    project_id: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(64))
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+Index("ix_projects_user_updated", Project.user_id, Project.updated_at)
+
+
+def create_all(e=None):
+    e = e or engine
+    Base.metadata.create_all(e)
+    migrate(e)
+
+
+def migrate(e):
+    """Add columns introduced after a database was first created."""
+    from sqlalchemy import inspect, text
+    have = {c["name"] for c in inspect(e).get_columns("users")}
+    adds = {"google_sub": "VARCHAR(64)", "avatar_url": "VARCHAR(512)"}
+    with e.begin() as c:
+        for col, typ in adds.items():
+            if col not in have:
+                c.execute(text(f"ALTER TABLE users ADD COLUMN {col} {typ}"))
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def log(db, user_id: str, kind: str, project_id: str | None = None, **detail):
+    db.add(Event(user_id=user_id, project_id=project_id, kind=kind, detail=detail))
+
+
+def describe(url: str | None = None) -> dict:
+    u = normalise_url(config.DATABASE_URL if url is None else url)
+    if u.startswith("sqlite"):
+        return {"kind": "sqlite", "label": "Local database (this computer)", "host": "local file", "cloud": False}
+    p = urlparse(u)
+    host = p.hostname or ""
+    provider = ("Supabase" if "supabase" in host else "Neon" if "neon.tech" in host
+                else "Google Cloud SQL" if "cloudsql" in host or host.endswith(".gcp") else "PostgreSQL")
+    return {"kind": "postgres", "label": f"{provider} cloud database", "host": host, "cloud": True}

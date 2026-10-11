@@ -1,0 +1,44 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parents[2]          # the AI/ folder
+load_dotenv(ROOT / ".env")
+
+EE_PROJECT = os.getenv("EE_PROJECT", "lyrical-respect-510101-d5")
+# Optional: path to a service-account JSON key. Empty = use your own login
+# (the one `./auth.sh` saves to ~/.config/earthengine/credentials).
+EE_SERVICE_ACCOUNT_KEY = os.getenv("EE_SERVICE_ACCOUNT_KEY", "").strip()
+
+BOX_KM_DEFAULT = float(os.getenv("BOX_KM", "40"))
+CS_PLUS_THRESHOLD = float(os.getenv("CS_PLUS_THRESHOLD", "0.6"))   # Cloud Score+ clear threshold
+
+# Database. Empty = local SQLite file. For the cloud, a Postgres URL
+# (Supabase / Neon / Cloud SQL), e.g. postgresql://user:pass@host:5432/postgres
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+ON_CLOUD_RUN = bool(os.getenv("K_SERVICE"))          # set by Google Cloud Run
+COOKIE_SECURE = os.getenv("NC_COOKIE_SECURE", "1" if ON_CLOUD_RUN else "") == "1"   # HTTPS-only session cookie
+WARM_LIVE = os.getenv("NC_WARM", "1") == "1"         # background refresh of the live feed
+DATA_DIR = ROOT / "backend" / "data"
+
+# Development only: serve generated sample results instead of calling Earth
+# Engine, so the UI can be built and tested offline. The UI shows a
+# "Simulated data" banner whenever this is on. Never enable for a demo.
+SIMULATE_EE = os.getenv("NC_SIMULATE_EE", "") == "1"
+
+SESSION_DAYS = 30
+
+# Google sign-in (OAuth 2.0 / OpenID Connect). Empty = button hidden.
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:8000/api/auth/google/callback").strip()
+# Optional: only these email domains may sign in with Google, e.g. "nusacarbon.id,binus.ac.id"
+GOOGLE_ALLOWED_DOMAINS = [d.strip().lower() for d in os.getenv("GOOGLE_ALLOWED_DOMAINS", "").split(",") if d.strip()]
+MAX_AREA_HA = float(os.getenv("MAX_AREA_HA", "300000"))
+
+CACHE_DIR = ROOT / "backend" / ".cache"
+OUTPUT_DIR = ROOT / "outputs"
+CACHE_DIR.mkdir(parents=True, exist_ok=True)
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

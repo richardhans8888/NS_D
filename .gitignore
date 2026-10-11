@@ -1,0 +1,23 @@
+# secrets and local environment (never commit)
+.env
+secrets/
+*.json.key
+*service-account*.json
+.venv/
+__pycache__/
+.DS_Store
+
+# local data: database (users, sessions, projects), caches, test output
+backend/data/
+backend/.cache/
+outputs/*
+!outputs/.gitkeep
+carbon-stress-app/
+
+# built web app (rebuilt by build-web.sh and by the Dockerfile)
+frontend/node_modules/
+frontend/dist/
+
+# CNN training data and weights (large; regenerate with train-cnn.sh)
+backend/ml/data/
+backend/ml/models/*.pt
