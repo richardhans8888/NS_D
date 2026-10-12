@@ -12,6 +12,7 @@ import SettingsPage from './pages/Settings'
 import Analyze from './pages/Analyze'
 import Workspace from './workspace/Workspace'
 import Mining from './pages/mining/Mining'
+import TreeLab from './pages/TreeLab'
 
 function Guard({ children }) {
   const { user } = useAuth()
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="/reports" element={<Reports />} />
             <Route path="/reports/:id" element={<Report />} />
             <Route path="/stress-tests" element={<StressTests />} />
+            <Route path="/trees" element={<TreeLab />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -678,7 +678,7 @@ def provenance(params: dict, scale: int) -> dict:
     hansen = D.resolve("Hansen forest change") if not config.SIMULATE_EE else D.HANSEN_CANDIDATES[0]
     return {
         "engine": "Google Earth Engine", "ee_project": config.EE_PROJECT,
-        "earthengine_api": getattr(ee, "__version__", "?"), "code_version": "nusacarbon-mrv 0.6.0",
+        "earthengine_api": getattr(ee, "__version__", "?"), "code_version": "nusacarbon-mrv 0.7.0",
         "windows": params, "analysis_scale_m": scale,
         "datasets": [
             {"name": "Dynamic World V1", "id": DYNAMIC_WORLD, "use": "Land cover regions"},
@@ -713,6 +713,12 @@ def provenance(params: dict, scale: int) -> dict:
             "Descals, A. et al. (2021) High-resolution global map of smallholder and industrial closed-canopy oil palm plantations. Earth System Science Data 13: 1211–1231. doi:10.5194/essd-13-1211-2021",
             "Tolan, J. et al. (2024) Very high resolution canopy height maps from RGB imagery using self-supervised vision transformer and convolutional decoder trained on aerial lidar. Remote Sensing of Environment 300: 113888",
             "Chave, J. et al. (2014) Improved allometric models to estimate the aboveground biomass of tropical trees. Global Change Biology 20: 3177–3190",
+            "Dalponte, M. & Coomes, D.A. (2016) Tree-centric mapping of forest carbon density from airborne laser scanning and hyperspectral data. Methods in Ecology and Evolution 7: 1236–1245",
+            "Jucker, T. et al. (2017) Allometric equations for integrating remote sensing imagery into forest monitoring programmes. Global Change Biology 23: 177–190",
+            "Jucker, T. et al. (2022) Tallo: a global tree allometry and crown architecture database. Global Change Biology. Data: Zenodo 10.5281/zenodo.6637599",
+            "Bueno, G.F. et al. (2022) Machine learning: crown diameter predictive modeling for open-grown trees in the Cerrado biome, Brazil. Forests 13: 1295",
+            "Fischer, R. et al. (2016) Lessons learned from applying a forest gap model to understand ecosystem and carbon dynamics of complex tropical forests. Ecological Modelling 326: 124–133 (FORMIND)",
+            "Huang, Y. et al. (2021) A global map of root biomass across the world's forests. Earth System Science Data 13: 4263–4274",
             "Reiche, J. et al. (2021) Forest disturbance alerts for the Congo Basin using Sentinel-1. Environmental Research Letters 16: 024005",
             "Key, C.H. & Benson, N.C. (2006) Landscape assessment: ground measure of severity, the Composite Burn Index; and remote sensing of severity, the Normalized Burn Ratio. USDA RMRS-GTR-164-CD",
             "Ronneberger, O., Fischer, P. & Brox, T. (2015) U-Net: convolutional networks for biomedical image segmentation. MICCAI, LNCS 9351: 234–241",

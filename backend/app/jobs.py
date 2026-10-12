@@ -18,7 +18,7 @@ STEPS = [
     ("series", "Building vegetation, radar and weather time series"),
     ("disturbance", "Checking for disturbance: optical vs radar"),
     ("change", "Comparing before vs after: which parts were affected"),
-    ("trees", "Counting trees on 1 m canopy height · Chave 2014 allometry"),
+    ("trees", "Segmenting tree crowns on 1 m canopy height · crown → stem, height, roots, carbon"),
     ("cnn", "Running the U-Net CNN on every pixel (land cover + biomass)"),
     ("soil", "Reading soil and terrain"),
     ("carbon", "Calculating carbon and confidence"),
@@ -201,7 +201,7 @@ def analyse(geometry: dict, params: dict, job: dict | None = None) -> tuple[dict
             results["trees"] = {"ok": False, "reason": str(e)[:200]}
             raise
         t = results["trees"]
-        st("trees", "done", detail=(f"{t['trees_per_ha']} trees/ha · {t['agb_chave_mg_ha']} Mg/ha bottom-up" if t.get("ok") else t.get("reason")))
+        st("trees", "done", detail=(f"{t['trees_per_ha']} trees/ha · crown {t.get('mean_crown_diameter_m')} m → stem {t.get('mean_stem_diameter_cm')} cm · {t['agb_chave_mg_ha']} Mg/ha" if t.get("ok") else t.get("reason")))
 
     def cnn_():
         st("cnn", "running")

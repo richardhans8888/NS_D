@@ -513,19 +513,10 @@ def change(geom: dict, event: dict | None = None) -> dict:
 
 
 def trees(geom: dict) -> dict:
-    """Simulated tree count (same shape as trees.count)."""
+    """Simulated tree count: synthetic 1 m height patches, segmented and measured by the real code (trees.py)."""
     from . import trees as T
     rng = _rng(geom)
-    plots = []
-    for _ in range(T.N_PLOTS):
-        n_tot, p = 0, {}
-        for lo in T.H_BINS:
-            mu = max(0.0, 60 * math.exp(-((lo - 22) ** 2) / 120)) * rng.uniform(0.6, 1.4)
-            p[f"b{lo}"] = int(mu)
-            n_tot += int(mu)
-        p["n"] = n_tot
-        plots.append(p)
-    return T.summarise(plots, rng.uniform(18, 27), geo.area_ha(geom) * 0.42, simulated=True)
+    return T.simulate(geom, geo.area_ha(geom), rng.randrange(1 << 30))
 
 
 def cnn_status() -> dict:

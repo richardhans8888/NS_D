@@ -383,16 +383,24 @@ export default function Report() {
           )}
           {r.trees?.ok && (
             <>
-              <h3 className="rpt-h3">Tree count and bottom-up biomass (1 m canopy height + Chave 2014)</h3>
+              <h3 className="rpt-h3">Individual trees: crown to carbon (1 m canopy height, crown allometry)</h3>
               <p className="fine" style={{ marginTop: 0 }}>{r.trees.method}. {r.trees.caveat}</p>
               <table className="rt kv"><tbody>
                 <tr><td>Canopy-dominant trees per ha</td><td><b>{r.trees.trees_per_ha}</b> ± {r.trees.trees_per_ha_ci90} (90%, {r.trees.plots} plots of 1 ha)</td></tr>
                 <tr><td>Trees on tree cover ({ha(r.trees.tree_cover_ha)} ha)</td><td>{num(r.trees.trees_total)} ± {num(r.trees.trees_total_ci90)}</td></tr>
-                <tr><td>Mean tree-top height</td><td>{r.trees.mean_top_height_m} m</td></tr>
+                <tr><td>Mean tree-top height (measured)</td><td>{r.trees.mean_top_height_m} m</td></tr>
+                {r.trees.mean_crown_diameter_m != null && <>
+                  <tr><td>Mean crown diameter (measured)</td><td>{r.trees.mean_crown_diameter_m} m</td></tr>
+                  <tr><td>Mean stem diameter at 1.3 m (from crown × height)</td><td>{r.trees.mean_stem_diameter_cm} cm · Jucker {r.trees.stem_methods_mean_cm?.jucker2017} · FORMIND inverted {r.trees.stem_methods_mean_cm?.formind_inverse} cm</td></tr>
+                  <tr><td>Mean crown length / clear-stem height (modelled)</td><td>{r.trees.mean_crown_length_m} m / {r.trees.mean_bole_height_m} m</td></tr>
+                </>}
                 <tr><td>Bottom-up AGB (Chave 2014, ρ = {r.trees.allometry.rho})</td><td><b>{r.trees.agb_chave_mg_ha}</b> ± {r.trees.agb_chave_ci90} Mg/ha</td></tr>
+                {r.trees.agb_methods_mg_ha && <tr><td>Same crowns, other biomass methods</td><td>FORMIND geometric {r.trees.agb_methods_mg_ha.formind_geometric} · Jucker 2017 (H × CD) {r.trees.agb_methods_mg_ha.jucker2017_direct} Mg/ha</td></tr>}
+                {r.trees.bgb_mg_ha != null && <tr><td>Roots (below-ground)</td><td>{r.trees.bgb_mg_ha} Mg/ha · {r.trees.allometry.roots}</td></tr>}
+                {r.trees.carbon_mg_ha != null && <tr><td>Carbon, above + below ground</td><td><b>{r.trees.carbon_mg_ha}</b> ± {r.trees.carbon_ci90} Mg C/ha · {r.trees.co2e_t_ha} t CO₂e/ha</td></tr>}
                 <tr><td>GEDI mean AGBD (reported basis)</td><td>{c.agbd_mean} Mg/ha{c.agbd_mean ? ` · difference ${Math.round((100 * (r.trees.agb_chave_mg_ha - c.agbd_mean)) / c.agbd_mean)}%` : ''}</td></tr>
               </tbody></table>
-              <p className="fine">{r.trees.allometry.equation}; {r.trees.allometry.h_to_d} with E = {r.trees.allometry.E}.</p>
+              <p className="fine">Crown diameter CD = 2√(crown area / π). Stem: {r.trees.allometry.h_to_d}. {r.trees.allometry.crown_length || ''}; clear-stem height = H − CL. Biomass: {r.trees.allometry.equation}. {r.trees.allometry.roots || ''}. Carbon = 0.47 × (AGB + roots).</p>
             </>
           )}
         </Sec>

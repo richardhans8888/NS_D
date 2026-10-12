@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Home, Compass, FolderOpen, FileText, FlaskConical, Code2, Settings, LogOut, DatabaseZap } from 'lucide-react'
+import { Home, Compass, FolderOpen, FileText, FlaskConical, Code2, Settings, LogOut, DatabaseZap, TreeDeciduous } from 'lucide-react'
 import { useAuth } from '../auth'
 import { initials } from '../format'
 import { Brand } from './ui'
@@ -12,6 +12,7 @@ const ITEMS = [
   { to: '/projects', label: 'Projects', icon: FolderOpen },
   { to: '/reports', label: 'Reports', icon: FileText },
   { to: '/stress-tests', label: 'Stress tests', icon: FlaskConical },
+  { to: '/trees', label: 'Tree lab', icon: TreeDeciduous },
   { href: '/docs', label: 'API', icon: Code2 },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]

@@ -339,6 +339,46 @@ def detect_cnn(body: CnnIn, u: User = Depends(current_user)):
         raise HTTPException(502, f"CNN failed: {str(ex)[:300]}") from ex
 
 
+# ------------------------------------------------------------------ tree allometry (crown -> whole tree)
+
+class TreeIn(BaseModel):
+    cd: float
+    h: float | None = None
+    ftype: str = "mixed"
+    d_method: str = "auto"
+    dnbr: float = 0.44
+    tolerance: int = 3
+    aet: float = 1200.0
+
+
+def _models_json(name: str):
+    from pathlib import Path
+    p = Path(__file__).resolve().parent.parent / "ml" / "models" / name
+    try:
+        return json.loads(p.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+@router.get("/allometry")
+def allometry_info(u: User = Depends(current_user)):
+    from . import allometry as A
+    return {**A.reference(), "segmentation_bench": _models_json("segmentation_bench.json"),
+            "model_comparison": _models_json("allometry_metrics.json")}
+
+
+@router.post("/allometry/tree")
+def allometry_tree(body: TreeIn, u: User = Depends(current_user)):
+    from . import allometry as A
+    if not (0.5 <= body.cd <= 60) or (body.h is not None and not (1.3 <= body.h <= 100)):
+        raise HTTPException(400, "Crown diameter must be 0.5-60 m and height 1.3-100 m")
+    t = A.tree(body.cd, body.h, body.ftype, body.d_method)
+    h = t["inputs"]["height_m"]
+    return {"tree": t, "uncertainty": A.uncertainty(body.cd, h, body.ftype),
+            "fate": {k: A.disaster_fate(t, k, dnbr=body.dnbr, tolerance=body.tolerance, aet_mm=body.aet)
+                     for k in ("fire", "windthrow", "ash")}}
+
+
 @router.get("/projects/{pid}/status")
 def project_status(pid: str, refresh: bool = False, u: User = Depends(current_user), db: Session = Depends(get_db)):
     """What is happening in the project area right now: nearby disasters, weather, fire, rain, flood, greenness, forest alerts."""

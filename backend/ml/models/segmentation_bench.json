@@ -1,0 +1,52 @@
+{
+ "rows": [
+  {
+   "trees_per_ha": 120,
+   "matched": 720,
+   "precision": 0.976,
+   "recall": 0.889,
+   "f1": 0.93,
+   "cd_bias_m": -0.02,
+   "cd_mae_m": 0.4,
+   "cd_mae_visible_m": 0.36
+  },
+  {
+   "trees_per_ha": 200,
+   "matched": 1025,
+   "precision": 0.963,
+   "recall": 0.873,
+   "f1": 0.916,
+   "cd_bias_m": -0.12,
+   "cd_mae_m": 0.54,
+   "cd_mae_visible_m": 0.55
+  },
+  {
+   "trees_per_ha": 280,
+   "matched": 1216,
+   "precision": 0.949,
+   "recall": 0.847,
+   "f1": 0.895,
+   "cd_bias_m": -0.12,
+   "cd_mae_m": 0.66,
+   "cd_mae_visible_m": 0.66
+  }
+ ],
+ "segmentation": {
+  "th_seed": 0.5,
+  "th_crown": 0.65,
+  "max_crown_d": 30.0
+ },
+ "windows": [
+  [
+   1,
+   5.0,
+   20
+  ],
+  [
+   2,
+   20,
+   1000000000.0
+  ]
+ ],
+ "note": "Synthetic forests from FORMIND geometry; checks the implementation, not field accuracy."
+}

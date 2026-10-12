@@ -104,14 +104,23 @@ export default function Results({ project, run, onData, onAI, changeCard, cnnCar
 
       {r.trees?.ok && (
         <div className="pcard2">
-          <h4><Trees />Trees · 1 m canopy height</h4>
+          <h4><Trees />Trees · crown to carbon</h4>
           <div className="tiles">
             <div className="tile"><div className="k">Trees / ha</div><div className="v num">{r.trees.trees_per_ha}</div><div className="u">± {r.trees.trees_per_ha_ci90} · {r.trees.plots} plots</div></div>
             <div className="tile"><div className="k">Trees in area</div><div className="v num">{r.trees.trees_total != null ? (r.trees.trees_total >= 1e6 ? (r.trees.trees_total / 1e6).toFixed(2) + 'M' : num(r.trees.trees_total)) : '—'}</div><div className="u">on {ha(r.trees.tree_cover_ha)} ha tree cover</div></div>
             <div className="tile"><div className="k">Bottom-up AGB</div><div className="v num">{r.trees.agb_chave_mg_ha}</div><div className="u">Mg/ha · GEDI {c.agbd_mean}</div></div>
           </div>
-          <div className="th-hist">{r.trees.height_hist.map((b) => <div key={b.from} title={`${b.from}–${b.to} m: ${b.trees} trees/ha · DBH ≈ ${b.dbh_cm} cm · ${b.agb_kg} kg each`}><i style={{ height: `${(100 * b.trees) / Math.max(...r.trees.height_hist.map((x) => x.trees), 1)}%` }} /><span>{b.from}</span></div>)}</div>
-          <div className="src">Tree tops on the Meta/WRI 1 m canopy height map (Tolan et al. 2024) · biomass from Chave et al. 2014 · {r.trees.caveat}{r.trees.simulated ? ' · simulated' : ''}</div>
+          {r.trees.mean_crown_diameter_m != null && (
+            <div className="tiles tree-tiles">
+              <div className="tile"><div className="k">Crown Ø</div><div className="v num">{r.trees.mean_crown_diameter_m}</div><div className="u">m · measured</div></div>
+              <div className="tile"><div className="k">Stem Ø</div><div className="v num">{r.trees.mean_stem_diameter_cm}</div><div className="u">cm · from crown × height</div></div>
+              <div className="tile"><div className="k">Crown / clear stem</div><div className="v num">{r.trees.mean_crown_length_m}<span style={{ fontSize: 13, color: 'var(--muted)' }}> / {r.trees.mean_bole_height_m}</span></div><div className="u">m · modelled</div></div>
+              <div className="tile"><div className="k">Carbon + roots</div><div className="v num">{r.trees.carbon_mg_ha}</div><div className="u">Mg C/ha ± {r.trees.carbon_ci90}</div></div>
+            </div>
+          )}
+          <div className="th-hist">{r.trees.height_hist.map((b) => <div key={b.from} title={`${b.from}–${b.to} m: ${b.trees} trees/ha · stem ≈ ${b.dbh_cm} cm · ${b.agb_kg} kg each`}><i style={{ height: `${(100 * b.trees) / Math.max(...r.trees.height_hist.map((x) => x.trees), 1)}%` }} /><span>{b.from}</span></div>)}</div>
+          {r.trees.agb_methods_mg_ha && <div className="src">Same crowns, three biomass methods: Chave 2014 {r.trees.agb_methods_mg_ha.chave2014} · FORMIND {r.trees.agb_methods_mg_ha.formind_geometric} · Jucker {r.trees.agb_methods_mg_ha.jucker2017_direct} Mg/ha · <Link to="/trees">open the tree lab →</Link></div>}
+          <div className="src">Crowns segmented on the Meta/WRI 1 m canopy height map (Tolan et al. 2024; Dalponte &amp; Coomes 2016) · stem from crown × height ({r.trees.ml_model ? r.trees.ml_model.name : 'Jucker et al. 2017'}) · crown length FORMIND · biomass Chave et al. 2014 · {r.trees.caveat}{r.trees.simulated ? ' · simulated' : ''}</div>
         </div>
       )}
 

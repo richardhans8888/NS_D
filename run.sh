@@ -24,6 +24,8 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
   sleep 1
 done
 
+../.venv/bin/python -c "import numpy" 2>/dev/null || { echo "Installing numpy (crown segmentation) ..."; ../.venv/bin/pip install --quiet "numpy>=1.26"; }
+
 echo "Starting NusaCarbon on http://localhost:${PORT}"
 ( sleep 3 && open "http://localhost:${PORT}" 2>/dev/null || true ) &
 exec ../.venv/bin/uvicorn app.main:app --port "${PORT}"   # no --reload: lighter on the laptop (bash dev.sh while editing)
