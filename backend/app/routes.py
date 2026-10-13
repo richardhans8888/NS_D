@@ -339,6 +339,28 @@ def detect_cnn(body: CnnIn, u: User = Depends(current_user)):
         raise HTTPException(502, f"CNN failed: {str(ex)[:300]}") from ex
 
 
+# ------------------------------------------------------------------ carbon flow: how much carbon is released, and where it goes
+
+class FlowIn(BaseModel):
+    geometry: dict
+    change: dict
+    event: dict | None = None
+    scenario: dict | None = None
+
+
+@router.post("/carbonflow")
+def carbon_flow(body: FlowIn, u: User = Depends(current_user)):
+    """Predict how much of the affected carbon leaves (now, 1, 10, 30 years) and where it travels (hour by hour, year by year)."""
+    from . import carbonflow
+    try:
+        g = geo.validate(body.geometry)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    if not any(p.get("affected") for p in body.change.get("patches") or []):
+        return {"ok": False, "reason": "No affected land in the change map: nothing burned, cleared, flooded or stressed between the two windows."}
+    return carbonflow.predict(g, body.change, body.event, body.scenario)
+
+
 # ------------------------------------------------------------------ event footprints (where it is, where the carbon goes)
 
 class EventIn(BaseModel):

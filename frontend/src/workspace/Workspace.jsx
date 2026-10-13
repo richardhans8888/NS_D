@@ -23,6 +23,8 @@ import StatusTab from './StatusTab'
 import DisasterPanel, { DisasterButton, useDisasters, regionFor, circle } from './Disasters'
 import HazardGuide from '../components/HazardGuide'
 import AILiveModal, { AILiveButton } from '../components/ai/AILive'
+import CarbonFlow from './CarbonFlow'
+import { drawFlow, clearFlow, fitFlow } from '../components/flow/flowLayers'
 
 export default function Workspace() {
   const { id } = useParams()
@@ -69,6 +71,16 @@ export default function Workspace() {
   const [cnnErr, setCnnErr] = useState(null)
   const [cnnOn, setCnnOn] = useState(false)
   const cnnSeq = useRef(0)
+  const [flow, setFlow] = useState(null)
+  const [flowBusy, setFlowBusy] = useState(false)
+  const [flowErr, setFlowErr] = useState(null)
+  const [flowHour, setFlowHour] = useState(4)          // index into the frames: 1, 3, 6, 12, 24, 48, 72 h
+  const [flowPlay, setFlowPlay] = useState(false)
+  const [flowView, setFlowView] = useState('hours')
+  const [flowOn, setFlowOn] = useState(true)
+  const [flowScen, setFlowScen] = useState({})
+  const flowSeq = useRef(0)
+  const flowFitted = useRef(null)
   const cnnInfoRef = useRef(null)
   useEffect(() => { get('/api/cnn').then((s) => { cnnInfoRef.current = s; setCnnInfo(s) }).catch(() => {}) }, [])
   const [dz, setDz] = useState(() => { try { return localStorage.getItem('nc-dz') === '1' } catch { return false } })
@@ -99,6 +111,44 @@ export default function Workspace() {
     get(`/api/projects/${id}/layers`).then((r) => setLayers((ls) => [...r.layers.map((l) => ({ ...l, on: l.key === 'landcover', opacity: l.key === 'landcover' ? 0.55 : 0.9 })), ...ls.filter((l) => l.key.startsWith('chg-'))]))
       .catch((e) => toast('Map layers: ' + (e.hint || e.message), { error: true }))
   }, [run?.id])
+
+  // ---- carbon flow: how much of the affected carbon leaves, and where the wind takes it
+  const flowChange = change || run?.results?.change
+  useEffect(() => {
+    if (!flowChange || !geometry) { setFlow(null); return }
+    const seq = ++flowSeq.current
+    const slim = { windows: flowChange.windows, indices: flowChange.indices,
+      patches: (flowChange.patches || []).map(({ geometry: _g, ...p }) => p) }
+    setFlowBusy(true); setFlowErr(null)
+    post('/api/carbonflow', { geometry, change: slim, event: project?.settings?.event || flowChange.windows?.event || null, scenario: flowScen })
+      .then((r) => { if (seq === flowSeq.current) { setFlow(r); if (r.transport && flowView === 'hours') setFlowHour((h) => Math.min(h, r.transport.frames.length - 1)); if (!r.transport) setFlowView('years') } })
+      .catch((e) => { if (seq === flowSeq.current) setFlowErr(e.hint || e.message) })
+      .finally(() => { if (seq === flowSeq.current) setFlowBusy(false) })
+  }, [flowChange, geometry, flowScen])
+  useEffect(() => {
+    if (!mapObj) return
+    if (!flow?.ok || !flowOn) { clearFlow(mapObj); return }
+    const draw = () => drawFlow(mapObj, flow, { hourIndex: flowHour, view: flowView })
+    if (mapObj.getSource('area')) draw(); else mapObj.once('nc-ready', draw)      // drawn as soon as the map is ready, not after every tile
+  }, [mapObj, flow, flowHour, flowView, flowOn])
+  useEffect(() => () => { if (mapObj) clearFlow(mapObj) }, [mapObj])
+  useEffect(() => {
+    if (!flow?.ok || !mapObj || flowFitted.current === flow) return
+    flowFitted.current = flow
+    if (flow.transport || flow.drift) fitFlow(mapObj, flow, { top: 90, bottom: 70, left: 520, right: 80 })
+  }, [flow, mapObj])
+  useEffect(() => {
+    if (!flowPlay || !flow?.transport) return
+    const n = flow.transport.frames.length
+    const t = setInterval(() => setFlowHour((h) => { if (h >= n - 1) { setFlowPlay(false); return h } return h + 1 }), 1100)
+    return () => clearInterval(t)
+  }, [flowPlay, flow])
+  const flowCard = (full) => (geometry || full) && (flow || flowBusy || flowErr) && (
+    <CarbonFlow full={full} flow={flow} busy={flowBusy} error={flowErr} hourIndex={flowHour} setHourIndex={setFlowHour}
+      playing={flowPlay} setPlaying={setFlowPlay} view={flowView} setView={setFlowView} on={flowOn} setOn={setFlowOn}
+      scenario={flowScen} setScenario={setFlowScen} onFit={() => fitFlow(mapObj, flow, { top: 90, bottom: 70, left: 520, right: 80 })}
+      onFocusPatch={focusChange} />
+  )
 
   const persistGeometry = async (g) => {
     try { const p = await patch(`/api/projects/${id}`, { geometry: g }); setProject((x) => ({ ...x, ...p })) }
@@ -317,12 +367,12 @@ export default function Workspace() {
                 onClear={() => { setGeometry(null); setDetection(null); setSelectedPatch(null); setChange(null); chgSeq.current++; setChangeBusy(false); setCnn(null); cnnSeq.current++; setCnnBusy(false) }}
                 onRedetect={() => { if (geometry) { detect(geometry); detectChange(geometry); detectCnn(geometry) } }}
                 types={shownTypes} typesBusy={typesBusy} unitTypes={unitTypes} onExplain={() => setAi('detect')}
-                changeCard={geometry && <ChangeCard change={change} busy={changeBusy} error={changeErr} onFocus={focusChange} selected={selChange}
-                  layers={layers} onToggleLayer={toggleChgLayer} />}
+                changeCard={geometry && <><ChangeCard change={change} busy={changeBusy} error={changeErr} onFocus={focusChange} selected={selChange}
+                  layers={layers} onToggleLayer={toggleChgLayer} />{flowCard(false)}</>}
                 cnnCard={geometry && <CnnCard cnn={cnn} info={cnnInfo} busy={cnnBusy} error={cnnErr} on={cnnOn} onToggle={() => setCnnOn((v) => !v)} onExplain={() => setAi('cnn')} />} />
             )}
             {tab === 'results' && hasResults && <Results project={project} run={run} settings={settings} onData={() => setTab('data')} onAI={(t) => setAi(t)}
-              changeCard={<ChangeCard full change={change || run?.results?.change} busy={changeBusy && !run?.results?.change} onFocus={focusChange} selected={selChange} layers={layers} onToggleLayer={toggleChgLayer} />}
+              changeCard={<><ChangeCard full change={change || run?.results?.change} busy={changeBusy && !run?.results?.change} onFocus={focusChange} selected={selChange} layers={layers} onToggleLayer={toggleChgLayer} />{flowCard(true)}</>}
               cnnCard={(cnn || run?.results?.cnn) && <CnnCard full cnn={{ ...(run?.results?.cnn || {}), ...(cnn || {}) }} on={cnnOn} onToggle={() => setCnnOn((v) => !v)} onExplain={() => setAi('cnn')} />} />}
             {tab === 'data' && hasResults && <DataTab project={project} run={run} />}
             {tab === 'status' && <StatusTab projectId={id} geometry={geometry} onGuide={setGuide} />}

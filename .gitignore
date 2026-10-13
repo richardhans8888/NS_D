@@ -24,3 +24,7 @@ backend/ml/models/*.pt
 
 # downloaded tools (share.sh)
 .bin/
+
+# research: notebook checkpoints and the data file's temporary journal
+.ipynb_checkpoints/
+research/*.sqlite-journal
