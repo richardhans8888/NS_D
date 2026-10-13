@@ -7,6 +7,8 @@ import { num, parseDate } from '../format'
 import { HAZARD, HazardIcon, Severity } from '../components/hazards'
 import { HAZARD_INFO } from '../components/hazardInfo'
 import { Spinner } from '../components/ui'
+import CarbonFate, { useFootprint } from '../components/footprint/CarbonFate'
+import { drawFootprint, clearFootprint, fitFootprint } from '../components/footprint/fpLayers'
 
 const EMPTY = { type: 'FeatureCollection', features: [] }
 const ID_BOX = [94, -11.5, 141.5, 6.5]
@@ -93,6 +95,19 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
     return { ...e, dist: d, hits: d <= e.radius_km + a.r }
   }), [data, a])
   const counts = useMemo(() => events.reduce((o, e) => ({ ...o, [e.type]: (o[e.type] || 0) + 1 }), {}), [events])
+  const selEv = events.find((e) => e.id === sel)
+  const fp = useFootprint(selEv)
+  const [fpHidden, setFpHidden] = useState(() => new Set())
+  const toggleFp = (id) => setFpHidden((h) => { const n = new Set(h); n.has(id) ? n.delete(id) : n.add(id); return n })
+  useEffect(() => {
+    if (!map) return
+    if (fp.data && fp.data.event_id === sel) drawFootprint(map, fp.data, fpHidden)
+    else clearFootprint(map)
+  }, [map, fp.data, fpHidden, sel])
+  useEffect(() => () => clearFootprint(map), [map])
+  useEffect(() => {
+    if (map && fp.data && fp.data.event_id === sel) fitFootprint(map, fp.data, { left: 470, right: 420, top: 80, bottom: 40 })
+  }, [fp.data?.event_id, fp.data?.generated])
   const shown = useMemo(() => {
     const l = events.filter((e) => type === 'all' || e.type === type)
     return a ? l.sort((x, y) => x.dist - y.dist) : l.sort((x, y) => y.severity - x.severity || parseDate(y.time) - parseDate(x.time))
@@ -117,7 +132,7 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
   useEffect(() => {
     if (!map?.getSource('dz')) return
     const vis = events.filter((e) => type === 'all' || e.type === type)
-    map.getSource('dz').setData({ type: 'FeatureCollection', features: vis.map((e) => ({ type: 'Feature', geometry: circle(e.lon, e.lat, e.radius_km, 48), properties: { c: HAZARD[e.type]?.color || '#aaa', sel: e.id === sel } })) })
+    map.getSource('dz').setData({ type: 'FeatureCollection', features: vis.filter((e) => !(e.id === sel && fp.data?.event_id === sel)).map((e) => ({ type: 'Feature', geometry: circle(e.lon, e.lat, e.radius_km, 48), properties: { c: HAZARD[e.type]?.color || '#aaa', sel: e.id === sel } })) })
     const keep = new Set(vis.map((e) => e.id))
     Object.entries(markers.current).forEach(([id, mk]) => { if (!keep.has(id)) { mk.remove(); delete markers.current[id] } })
     for (const e of vis) {
@@ -130,7 +145,7 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
       markers.current[e.id] = new maplibregl.Marker({ element: div }).setLngLat([e.lon, e.lat]).addTo(map)
     }
     Object.entries(markers.current).forEach(([id, mk]) => mk.getElement().classList.toggle('on', id === sel))
-  }, [map, events, type, sel])
+  }, [map, events, type, sel, fp.data])
 
   useEffect(() => { Object.values(markers.current).forEach((mk) => { mk.getElement().style.pointerEvents = drawing ? 'none' : '' }) }, [drawing, events, type])
 
@@ -228,6 +243,7 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
                     <div><span>Fire pixels 72 h</span><b>{e.fires_72h ?? '—'}</b></div>
                   </div>
                   {e.magnitude && <div className="dz-mag"><Severity n={e.severity} /> <span className="tag">{e.magnitude}</span></div>}
+                  <CarbonFate fp={fp.data} loading={fp.loading} error={fp.error} type={e.type} hidden={fpHidden} onToggle={toggleFp} />
                   {e.detail && <p className="dz-detail">{e.detail}</p>}
                   {info && (
                     <div className="dz-why">
@@ -246,7 +262,7 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
           )
         })}
       </div>
-      <div className="dz-foot">Dashed circles are each event's impact zone. Click a marker or a row to zoom in.</div>
+      <div className="dz-foot">Dashed circles are search zones. Pick an event to see what is actually burning, shaking or flooded, and where its CO₂ goes.</div>
     </div>
   )
 }

@@ -13,6 +13,7 @@ import LiveMap from './live/LiveMap'
 import EventConsole from './live/EventConsole'
 import AILiveModal, { AILiveButton } from '../components/ai/AILive'
 import HazardGuide, { HazardNote } from '../components/HazardGuide'
+import CarbonFate, { useFootprint } from '../components/footprint/CarbonFate'
 
 const TZ = 'Asia/Jakarta'
 function co2(t) {
@@ -74,6 +75,9 @@ export default function Home() {
   const events = data?.events || []
   const s = data?.summary
   const ev = events.find((e) => e.id === sel)
+  const fp = useFootprint(ev)
+  const [fpHidden, setFpHidden] = useState(() => new Set())
+  const toggleFp = (id) => setFpHidden((h) => { const n = new Set(h); n.has(id) ? n.delete(id) : n.add(id); return n })
   const strip = useMemo(() => (tab === 'severe' ? events : [...events].sort((a, b) => parseDate(b.time) - parseDate(a.time))).slice(0, 12), [events, tab])
   const big = co2(s?.co2e_exposed_t)
   const days = data?.fire_days || []
@@ -87,8 +91,8 @@ export default function Home() {
 
   return (
     <div className="live">
-      <section className="live-hero">
-        <LiveMap events={events} selected={sel} onSelect={setSel} bbox={data?.bbox} layers={data?.layers} show={show} wx={wx} region={region} fitKey={fitKey} />
+      <section className={'live-hero' + (ev ? ' ev-on' : '')}>
+        <LiveMap events={events} selected={sel} onSelect={setSel} bbox={data?.bbox} layers={data?.layers} show={show} wx={wx} region={region} fitKey={fitKey} footprint={fp.data} fpHidden={fpHidden} padLeft={ev ? 90 : 520} />
         {wx && (show.wind || show.rain) && (
           <div className="wx-legend">
             {show.wind && <><i /> Wind 10 m · avg {wx.mean_wind_ms} m/s</>}
@@ -154,6 +158,7 @@ export default function Home() {
                 <div><span>Fire px</span><b className="num">{ev.fires_72h ?? '—'}</b><small>72 h</small></div>
                 <div><span>Radius</span><b className="num">{ev.radius_km}</b><small>km</small></div>
               </div>
+              <CarbonFate fp={fp.data} loading={fp.loading} error={fp.error} type={ev.type} hidden={fpHidden} onToggle={toggleFp} />
               {ev.m && <button className="btn-plain ev-more" onClick={() => document.getElementById('all-events')?.scrollIntoView({ behavior: 'smooth' })}>Full methodology readout ↓</button>}
               {ev.detail && <p className="ev-detail-txt">{ev.detail}</p>}
               <HazardNote type={ev.type} />

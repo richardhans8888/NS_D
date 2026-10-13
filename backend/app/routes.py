@@ -339,6 +339,28 @@ def detect_cnn(body: CnnIn, u: User = Depends(current_user)):
         raise HTTPException(502, f"CNN failed: {str(ex)[:300]}") from ex
 
 
+# ------------------------------------------------------------------ event footprints (where it is, where the carbon goes)
+
+class EventIn(BaseModel):
+    id: str
+    type: str
+    lon: float
+    lat: float
+    time: str | None = None
+    title: str | None = ""
+    place: str | None = ""
+    magnitude: str | None = None
+    severity: int | None = 1
+    radius_km: float | None = None
+    detail: str | None = ""
+
+
+@router.post("/footprint")
+def event_footprint(body: EventIn, u: User = Depends(current_user)):
+    from . import footprint as F
+    return F.footprint(body.model_dump())
+
+
 # ------------------------------------------------------------------ tree allometry (crown -> whole tree)
 
 class TreeIn(BaseModel):

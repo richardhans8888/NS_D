@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { HAZARD, HazardIcon } from '../../components/hazards'
 import WindRain from './WindRain'
+import { drawFootprint, clearFootprint, fitFootprint } from '../../components/footprint/fpLayers'
 
 const STYLE = {
   version: 8,
@@ -45,7 +46,7 @@ class FitControl {
   onRemove() { this.el.remove() }
 }
 
-export default function LiveMap({ events, selected, onSelect, bbox, layers, show, wx, region = 'indonesia', fitKey = 0, padLeft = 520, padBottom = 260 }) {
+export default function LiveMap({ events, selected, onSelect, bbox, layers, show, wx, region = 'indonesia', fitKey = 0, padLeft = 520, padBottom = 260, footprint = null, fpHidden }) {
   const el = useRef(null)
   const map = useRef(null)
   const markers = useRef({})
@@ -136,6 +137,19 @@ export default function LiveMap({ events, selected, onSelect, bbox, layers, show
       if (e) m.flyTo({ center: [e.lon, e.lat], zoom: Math.max(7.6, 11.2 - Math.log2(e.radius_km)), padding: { left: Math.min(padLeft + 40, m.getContainer().clientWidth * 0.38), right: 400, top: Math.min(400, m.getContainer().clientHeight * 0.44), bottom: padBottom }, duration: 1400, essential: true })
     })
   }, [selected])
+
+  // event footprint: what is actually burning / shaking / flooded, and where the smoke and CO2 drift
+  useEffect(() => whenReady((m) => {
+    if (footprint && footprint.event_id === selected) drawFootprint(m, footprint, fpHidden || new Set())
+    else clearFootprint(m)
+    if (m.getLayer('radius-fill')) m.setPaintProperty('radius-fill', 'fill-opacity', footprint ? 0 : 0.08)
+    if (m.getLayer('radius-line')) m.setPaintProperty('radius-line', 'line-opacity', footprint ? 0.35 : 1)
+  }), [footprint, fpHidden, selected, mapObj])
+  useEffect(() => whenReady((m) => {
+    if (!footprint || footprint.event_id !== selected) return
+    const w = m.getContainer().clientWidth, h = m.getContainer().clientHeight
+    fitFootprint(m, footprint, { left: Math.min(padLeft + 40, w * 0.38), right: 420, top: Math.min(130, h * 0.2), bottom: padBottom })
+  }), [footprint?.event_id, footprint?.generated])
 
   // Earth Engine layers
   useEffect(() => whenReady((m) => {
