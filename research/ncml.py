@@ -4,9 +4,12 @@ Data: the 'ml_cells' table of research/nusacarbon_data.sqlite, one row per 500 m
 study box (scripts/fetch_open.py: Hansen forest change, ESA CCI biomass, Copernicus DEM).
 
 Task 1 (classification)  Where is forest carbon lost? Target: the cell lost >= 5 % of its standing forest in the event
-                         years. 8 models + 2 baselines.
+                         years. 8 standard models + our model + 2 baselines.
 Task 2 (regression)      How much carbon does the forest hold? Target: ESA CCI above-ground biomass (Mg/ha) of the cell's
-                         forest. 7 models + 1 baseline.
+                         forest. 7 standard models + our model + 1 baseline.
+Our model                "NusaCarbon stack": spatial-context features (what surrounds each cell) and a stacked ensemble
+                         whose boosting settings and blend weights are chosen by an inner spatial cross-validation on the
+                         training blocks only (section "our model" below).
 Evaluation               spatial 5-fold cross-validation: the map is cut into 4 x 4 km blocks and whole blocks are held
                          out, so a model is always scored on places it never saw (no leakage from neighbouring cells).
 """
@@ -22,12 +25,14 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.base import clone
-from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor
-from sklearn.inspection import permutation_importance
-from sklearn.linear_model import LogisticRegression, Ridge
+from scipy.ndimage import uniform_filter
+from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, clone
+from sklearn.ensemble import (ExtraTreesClassifier, ExtraTreesRegressor, HistGradientBoostingClassifier, HistGradientBoostingRegressor,
+                              RandomForestClassifier, RandomForestRegressor)
+from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.metrics import (average_precision_score, brier_score_loss, confusion_matrix, mean_absolute_error, mean_squared_error,
                              precision_recall_curve, r2_score, roc_auc_score, roc_curve)
+from sklearn.model_selection import GroupKFold
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.neural_network import MLPClassifier, MLPRegressor
@@ -124,6 +129,176 @@ def regressors() -> dict:
 
 
 REG_COLOR = {m: MODEL_COLOR.get(m, MODEL_COLOR["Logistic regression"]) for m in regressors()}   # same model, same colour
+CUSTOM = "NusaCarbon stack (ours)"
+MODEL_COLOR[CUSTOM] = REG_COLOR[CUSTOM] = V.INK
+
+
+# ------------------------------------------------------------------ our model: spatial context + tuned stacked ensemble
+# Why: a cell's own features miss what surrounds it. Forest next to a fresh clearing, on a slope steeper than its
+# neighbours, or in a fragmented patch is at more risk than the same forest inside a large intact block. The context
+# features below describe the neighbourhood from the INPUT features only (never the target), so they are available
+# for any cell at prediction time and cannot leak the answer across the spatial folds.
+
+CONTEXT_FEATURES = ["tree_cover_2000", "forest_frac", "recent_clearing_frac", "dist_old_clearing_km", "elevation_m", "slope_deg",
+                    "biomass_mg_ha", "water_frac"]
+CONTEXT_RADII = {1: "1.5 km", 3: "3.5 km"}           # window half-width in cells -> window size
+
+
+def _window_mean(a, m, r):
+    k = 2 * r + 1
+    return uniform_filter(np.where(m, a, 0.0), k, mode="constant") / np.maximum(uniform_filter(m.astype(float), k, mode="constant"), 1e-9)
+
+
+def context(df: pd.DataFrame, regression: bool = False) -> pd.DataFrame:
+    """Spatial-context features of every cell (28 columns): neighbourhood means at 1.5 and 3.5 km, the cell's
+    difference from its 3.5 km surroundings, terrain roughness, forest fragmentation and clearing pressure at 6.5 km.
+    For the biomass task the neighbours' biomass is left out (it is that task's target)."""
+    r0, c0 = int(df["row"].min()), int(df["col"].min())
+    R, C = (df["row"] - r0).astype(int).values, (df["col"] - c0).astype(int).values
+    shape = (R.max() + 1, C.max() + 1)
+    occ = np.zeros(shape, bool); occ[R, C] = True
+    out = {}
+    for f in CONTEXT_FEATURES:
+        if f not in df or df[f].notna().mean() <= 0.9 or (regression and f == "biomass_mg_ha"):
+            continue
+        v = df[f].astype(float).fillna(df[f].median()).values
+        a = np.zeros(shape); a[R, C] = v
+        for r in CONTEXT_RADII:
+            out[f"{f}__mean_{r}"] = _window_mean(a, occ, r)[R, C]
+        out[f"{f}__diff_3"] = v - out[f"{f}__mean_3"]
+    if "elevation_m__mean_3" in out:
+        e = np.zeros(shape); e[R, C] = df["elevation_m"].astype(float).fillna(df["elevation_m"].median()).values
+        mu, sq = _window_mean(e, occ, 3), _window_mean(e ** 2, occ, 3)
+        out["elevation_m__rough_3"] = np.sqrt(np.maximum(sq - mu ** 2, 0))[R, C]
+    for r in (2, 6):
+        out[f"forest_cells__share_{r}"] = uniform_filter(occ.astype(float), 2 * r + 1, mode="constant")[R, C]
+    if "recent_clearing_frac" in df:
+        a = np.zeros(shape); a[R, C] = df["recent_clearing_frac"].fillna(0).values
+        out["recent_clearing_frac__mean_6"] = uniform_filter(a, 13, mode="constant")[R, C]
+    return pd.DataFrame(out, index=df.index)
+
+
+def context_label(col: str) -> str:
+    if "__" not in col:
+        return FEATURES.get(col, col)
+    f, how = col.split("__")
+    if f == "forest_cells":
+        return f"Forest cells around ({'2.5' if how.endswith('2') else '6.5'} km window)"
+    name = FEATURES.get(f, f)
+    if how.startswith("mean"):
+        return f"{name}, mean around ({CONTEXT_RADII.get(int(how[-1]), '6.5 km')})"
+    if how.startswith("diff"):
+        return f"{name}, cell minus surroundings"
+    return "Terrain roughness (3.5 km)"
+
+
+def _family(col: str) -> str:
+    """The original feature a column belongs to (used to group the importance of a feature with its context)."""
+    f = col.split("__")[0]
+    return "Forest fragmentation around the cell" if f == "forest_cells" else FEATURES.get(f, f)
+
+
+def _logit(p):
+    p = np.clip(p, 1e-4, 1 - 1e-4)
+    return np.log(p / (1 - p))
+
+
+HGB_GRID = [dict(learning_rate=0.05, max_leaf_nodes=15, min_samples_leaf=60, l2_regularization=1.0, max_iter=350),
+            dict(learning_rate=0.05, max_leaf_nodes=31, min_samples_leaf=40, l2_regularization=1.0, max_iter=300),
+            dict(learning_rate=0.03, max_leaf_nodes=31, min_samples_leaf=100, l2_regularization=3.0, max_iter=500),
+            dict(learning_rate=0.08, max_leaf_nodes=63, min_samples_leaf=40, l2_regularization=1.0, max_iter=200)]
+HGB_GRID_REG = [dict(learning_rate=0.05, max_leaf_nodes=31, min_samples_leaf=20, max_iter=400),
+                dict(learning_rate=0.03, max_leaf_nodes=63, min_samples_leaf=30, l2_regularization=1.0, max_iter=600),
+                dict(learning_rate=0.08, max_leaf_nodes=15, min_samples_leaf=40, max_iter=300)]
+
+
+class SpatialStack(BaseEstimator, ClassifierMixin):
+    """Our classifier. Trained on the training blocks of one outer fold; never sees the test blocks.
+
+    1. Tune: gradient boosting with each setting in HGB_GRID, scored by PR-AUC on an inner spatial cross-validation
+       (the training blocks split into `inner_folds` groups of whole blocks).
+    2. Level 0: tuned gradient boosting, extra trees, random forest, logistic regression, on the cell features and the
+       spatial-context features; their inner out-of-fold probabilities are kept.
+    3. Level 1: a logistic regression on the log-odds of those probabilities learns how much to trust each model and
+       calibrates the result in the same step (so the probabilities can be summed into tonnes of carbon).
+    4. Level 0 is refitted on all training blocks.
+    """
+
+    def __init__(self, inner_folds: int = 3, n_trees: int = 200, seed: int = 0):
+        self.inner_folds, self.n_trees, self.seed = inner_folds, n_trees, seed
+
+    def _bases(self, hgb):
+        return {"Gradient boosting (tuned)": HistGradientBoostingClassifier(**hgb, random_state=self.seed),
+                "Extra trees": ExtraTreesClassifier(self.n_trees, min_samples_leaf=3, max_features=0.5, n_jobs=-1, random_state=self.seed),
+                "Random forest": RandomForestClassifier(self.n_trees, min_samples_leaf=3, max_features="sqrt", max_samples=0.6, n_jobs=-1,
+                                                        random_state=self.seed),
+                "Logistic regression": make_pipeline(StandardScaler(), LogisticRegression(C=0.5, max_iter=3000))}
+
+    def fit(self, X, y, groups):
+        y = np.asarray(y)
+        splits = [(a, b) for a, b in GroupKFold(self.inner_folds).split(X, y, groups) if y[a].sum() >= 2]
+        scores, oof_h = [], []
+        for g in HGB_GRID:
+            p = np.full(len(y), y.mean())
+            for a, b in splits:
+                p[b] = HistGradientBoostingClassifier(**g, random_state=self.seed).fit(X[a], y[a]).predict_proba(X[b])[:, 1]
+            scores.append(average_precision_score(y, p) if 0 < y.sum() < len(y) else 0.0); oof_h.append(p)
+        i = int(np.argmax(scores))
+        self.hgb_params_, self.inner_scores_ = HGB_GRID[i], scores
+        bases = self._bases(self.hgb_params_)
+        Z = np.zeros((len(y), len(bases)))
+        for j, m in enumerate(bases.values()):
+            if j == 0:
+                Z[:, 0] = oof_h[i]; continue
+            Z[:, j] = y.mean()
+            for a, b in splits:
+                Z[b, j] = clone(m).fit(X[a], y[a]).predict_proba(X[b])[:, 1]
+        self.meta_ = LogisticRegression(C=1.0, max_iter=2000).fit(_logit(Z), y)
+        self.weights_ = dict(zip(bases, self.meta_.coef_[0]))
+        self.bases_ = {n: clone(m).fit(X, y) for n, m in bases.items()}
+        self.classes_ = np.array([0, 1])
+        return self
+
+    def predict_proba(self, X):
+        Z = np.column_stack([m.predict_proba(X)[:, 1] for m in self.bases_.values()])
+        p = self.meta_.predict_proba(_logit(Z))[:, 1]
+        return np.column_stack([1 - p, p])
+
+
+class SpatialStackRegressor(BaseEstimator, RegressorMixin):
+    """Our biomass model: the same recipe for regression. Boosting tuned by inner spatial CV (RMSE), then a
+    non-negative linear blend of tuned boosting, extra trees, random forest and k-nearest neighbours."""
+
+    def __init__(self, inner_folds: int = 3, n_trees: int = 200, seed: int = 0):
+        self.inner_folds, self.n_trees, self.seed = inner_folds, n_trees, seed
+
+    def fit(self, X, y, groups):
+        splits = list(GroupKFold(self.inner_folds).split(X, y, groups))
+        err, oof_h = [], []
+        for g in HGB_GRID_REG:
+            p = np.zeros(len(y))
+            for a, b in splits:
+                p[b] = HistGradientBoostingRegressor(**g, random_state=self.seed).fit(X[a], y[a]).predict(X[b])
+            err.append(mean_squared_error(y, p)); oof_h.append(p)
+        i = int(np.argmin(err)); self.hgb_params_ = HGB_GRID_REG[i]
+        bases = {"Gradient boosting (tuned)": HistGradientBoostingRegressor(**self.hgb_params_, random_state=self.seed),
+                 "Extra trees": ExtraTreesRegressor(self.n_trees, min_samples_leaf=3, max_features=0.5, n_jobs=-1, random_state=self.seed),
+                 "Random forest": RandomForestRegressor(self.n_trees, min_samples_leaf=3, max_features=0.5, max_samples=0.6, n_jobs=-1,
+                                                        random_state=self.seed),
+                 "k-nearest neighbours": make_pipeline(StandardScaler(), KNeighborsRegressor(30, weights="distance"))}
+        Z = np.zeros((len(y), len(bases)))
+        for j, m in enumerate(bases.values()):
+            if j == 0:
+                Z[:, 0] = oof_h[i]; continue
+            for a, b in splits:
+                Z[b, j] = clone(m).fit(X[a], y[a]).predict(X[b])
+        self.meta_ = LinearRegression(positive=True).fit(Z, y)
+        self.weights_ = dict(zip(bases, self.meta_.coef_))
+        self.bases_ = {n: clone(m).fit(X, y) for n, m in bases.items()}
+        return self
+
+    def predict(self, X):
+        return self.meta_.predict(np.column_stack([m.predict(X) for m in self.bases_.values()]))
 
 
 def _sub(idx, y, n, seed=0):
@@ -158,6 +333,26 @@ def benchmark_classification(df: pd.DataFrame) -> dict:
             carbon[te] = stock[te] * (p[te] * rp + (1 - p[te]) * rn)
         oof[name], pred_carbon[name] = p, carbon.sum()
         out.append(_cls_metrics(name, y, p, time.time() - t0))
+    # our model, and an ablation: how much comes from the context features, how much from the stacking
+    ctx = context(df)
+    Xc, groups = np.hstack([X, ctx.values]), df["block"].values
+    p, carbon, rf_ctx, folds_info, t0 = np.zeros(len(y)), np.zeros(len(y)), np.zeros(len(y)), [], time.time()
+    for k in range(FOLDS):
+        tr, te = np.where(fold != k)[0], np.where(fold == k)[0]
+        if y[tr].sum() < 3:
+            p[te] = rf_ctx[te] = y[tr].mean(); continue
+        m = SpatialStack().fit(Xc[tr], y[tr], groups[tr])
+        p[te] = m.predict_proba(Xc[te])[:, 1]
+        rp, rn = frac[tr][y[tr] == 1].mean(), frac[tr][y[tr] == 0].mean()
+        carbon[te] = stock[te] * (p[te] * rp + (1 - p[te]) * rn)
+        folds_info.append({"fold": k + 1, **{f"weight: {n}": w for n, w in m.weights_.items()},
+                           "boosting setting": HGB_GRID.index(m.hgb_params_) + 1, "inner PR-AUC of that setting": max(m.inner_scores_)})
+        rf_ctx[te] = clone(classifiers()["Random forest"]).fit(Xc[tr], y[tr]).predict_proba(Xc[te])[:, 1]
+    oof[CUSTOM], pred_carbon[CUSTOM] = p, carbon.sum()
+    out.append(_cls_metrics(CUSTOM, y, p, time.time() - t0))
+    ablation = pd.DataFrame([_cls_metrics("Random forest, cell features only", y, oof["Random forest"], 0),
+                             _cls_metrics("Random forest + spatial context", y, rf_ctx, 0),
+                             _cls_metrics(CUSTOM + ": context + tuned stack", y, p, 0)]).set_index("model")[["roc_auc", "pr_auc", "f1", "brier"]]
     # baselines
     base = np.zeros(len(y)); carbon = np.zeros(len(y))
     for k in range(FOLDS):
@@ -181,7 +376,8 @@ def benchmark_classification(df: pd.DataFrame) -> dict:
     best = ranked.index[0]
     calibrated = res[~res.index.str.startswith("Baseline")]["brier"].idxmin()
     return {"table": res.sort_values(["rank"], na_position="last"), "oof": oof, "y": y, "features": fs, "best": best, "calibrated": calibrated,
-            "observed_carbon_t": obs, "prevalence": float(y.mean()), "n": len(y), "positives": int(y.sum()), "df": df}
+            "observed_carbon_t": obs, "prevalence": float(y.mean()), "n": len(y), "positives": int(y.sum()), "df": df,
+            "context": list(ctx.columns), "ablation": ablation, "custom_folds": pd.DataFrame(folds_info).set_index("fold") if folds_info else None}
 
 
 def _cls_metrics(name, y, p, secs, prob=True):
@@ -198,17 +394,35 @@ def _cls_metrics(name, y, p, secs, prob=True):
             "brier": brier_score_loss(y, p) if prob else np.nan, "seconds": round(secs, 1)}
 
 
-def importance(bench: dict, n_repeats: int = 5) -> pd.Series:
-    """Permutation importance of the best classifier on one held-out fold (drop in PR-AUC when a feature is shuffled)."""
-    df, fs = bench["df"], bench["features"]
-    X, y, fold = _X(df, fs).values, bench["y"], df["fold"].values
+def importance(bench: dict, n_repeats: int = 3) -> pd.Series:
+    """Permutation importance of the best classifier on one held-out fold: the drop in PR-AUC when a feature is
+    shuffled. For our model a feature is shuffled together with its context columns (its neighbourhood means etc.),
+    so the bars stay comparable between models."""
+    df, fs, best = bench["df"], bench["features"], bench["best"]
+    y, fold = bench["y"], df["fold"].values
+    X = _X(df, fs)
+    if best == CUSTOM:
+        X = pd.concat([X, context(df)], axis=1)
+    cols = list(X.columns); X = X.values
     k = int(pd.Series(fold[y == 1]).value_counts().idxmax()) if y.sum() else 0
     tr, te = np.where(fold != k)[0], np.where(fold == k)[0]
-    if bench["best"] == "Support vector machine":
-        tr = _sub(tr, y, SVM_MAX)
-    m = clone(classifiers()[bench["best"]]).fit(X[tr], y[tr])
-    r = permutation_importance(m, X[te], y[te], scoring="average_precision", n_repeats=n_repeats, random_state=0, n_jobs=1)
-    return pd.Series(r.importances_mean, index=[FEATURES[f] for f in fs]).sort_values()
+    if best == CUSTOM:
+        m = SpatialStack().fit(X[tr], y[tr], df["block"].values[tr])
+    else:
+        if best == "Support vector machine":
+            tr = _sub(tr, y, SVM_MAX)
+        m = clone(classifiers()[best]).fit(X[tr], y[tr])
+    base = average_precision_score(y[te], m.predict_proba(X[te])[:, 1])
+    fam = pd.Series([_family(c) for c in cols])
+    rng, out = np.random.default_rng(0), {}
+    for f in fam.unique():
+        idx = np.where(fam == f)[0]
+        drops = []
+        for _ in range(n_repeats):
+            Xp = X[te].copy(); Xp[:, idx] = Xp[rng.permutation(len(te))][:, idx]
+            drops.append(base - average_precision_score(y[te], m.predict_proba(Xp)[:, 1]))
+        out[f] = float(np.mean(drops))
+    return pd.Series(out).sort_values()
 
 
 # ------------------------------------------------------------------ task 2: how much carbon
@@ -227,6 +441,14 @@ def benchmark_regression(df: pd.DataFrame) -> dict:
             p[te] = clone(model).fit(X[tr], y[tr]).predict(X[te])
         oof[name] = p
         out.append(_reg_metrics(name, y, p, time.time() - t0))
+    Xc, groups, p, t0, info = np.hstack([X, context(d, regression=True).values]), d["block"].values, np.zeros(len(y)), time.time(), []
+    for k in range(FOLDS):
+        tr, te = np.where(fold != k)[0], np.where(fold == k)[0]
+        m = SpatialStackRegressor().fit(Xc[tr], y[tr], groups[tr])
+        p[te] = m.predict(Xc[te])
+        info.append({"fold": k + 1, **{f"weight: {n}": w for n, w in m.weights_.items()}, "boosting setting": HGB_GRID_REG.index(m.hgb_params_) + 1})
+    oof[CUSTOM] = p
+    out.append(_reg_metrics(CUSTOM, y, p, time.time() - t0))
     base = np.zeros(len(y))
     for k in range(FOLDS):
         base[fold == k] = y[fold != k].mean()
@@ -235,7 +457,8 @@ def benchmark_regression(df: pd.DataFrame) -> dict:
     res = pd.DataFrame(out).set_index("model")
     ranked = res[~res.index.str.startswith("Baseline")].sort_values("rmse")
     res["rank"] = pd.Series({m: i + 1 for i, m in enumerate(ranked.index)})
-    return {"table": res.sort_values("rank", na_position="last"), "oof": oof, "y": y, "features": fs, "best": ranked.index[0], "df": d}
+    return {"table": res.sort_values("rank", na_position="last"), "oof": oof, "y": y, "features": fs, "best": ranked.index[0], "df": d,
+            "custom_folds": pd.DataFrame(info).set_index("fold")}
 
 
 def _reg_metrics(name, y, p, secs):
@@ -252,6 +475,8 @@ def save(case, cls: dict, reg: dict) -> None:
         rows.append({"case_id": case.id, "task": "where carbon is lost (classification)", "model": m, **{k: _f(v) for k, v in r.items()}})
     for m, r in reg["table"].iterrows():
         rows.append({"case_id": case.id, "task": "how much carbon (regression)", "model": m, **{k: _f(v) for k, v in r.items()}})
+    for m, r in cls.get("ablation", pd.DataFrame()).iterrows():
+        rows.append({"case_id": case.id, "task": "ablation of our model (classification)", "model": m, **{k: _f(v) for k, v in r.items()}})
     keys = list(dict.fromkeys(k for r in rows for k in r))
     con = sqlite3.connect(case.ds.path)
     have = [r[1] for r in con.execute('PRAGMA table_info("ml_benchmark")')]
@@ -497,7 +722,8 @@ def show_table(t: pd.DataFrame, kind: str = "cls"):
         best_col, good_high = "R²", True
     d = t[[c for c in cols if c in t]].rename(columns=cols)
     return (d.style.format(fmt, na_rep="—").background_gradient(subset=[best_col], cmap=V.GREENS if good_high else V.GREENS.reversed())
-            .set_properties(**{"font-size": "12px"}))
+            .set_properties(**{"font-size": "12px"})
+            .apply(lambda r: ["font-weight: bold" if r.name == CUSTOM else "" for _ in r], axis=1))
 
 
 def summary_all(ds):
@@ -522,6 +748,90 @@ def summary_all(ds):
     return fig, (piv, roc, r)
 
 
+def custom_chart(cls: dict, reg: dict):
+    """Our model on this disaster: what each part adds, how the stack weighs its members, and the biomass result."""
+    fig, ax = plt.subplots(1, 3, figsize=(13, 4.9), gridspec_kw={"width_ratios": [1.25, 1, 1]})
+    fig.subplots_adjust(left=0.16, right=0.985, top=0.74, bottom=0.14, wspace=0.55)
+    a, ab = ax[0], cls["ablation"]
+    std = cls["table"][~cls["table"].index.str.startswith("Baseline") & (cls["table"].index != CUSTOM)]
+    best_std = std["pr_auc"].idxmax()
+    rows = [(f"Best standard model\n({best_std})", std.loc[best_std, "pr_auc"], MODEL_COLOR.get(best_std, BASE_COLOR)),
+            ("Random forest,\ncell features only", ab["pr_auc"].iloc[0], MODEL_COLOR["Random forest"]),
+            ("+ spatial context", ab["pr_auc"].iloc[1], "#7d7c77"),
+            ("+ tuned stack\n= ours", ab["pr_auc"].iloc[2], V.INK)]
+    for i, (lab, v, c) in enumerate(rows[::-1]):
+        a.barh(i, v, color=c, height=0.62)
+        a.text(v, i, f" {v:.3f}", va="center", fontsize=8.5, fontweight="bold" if c == V.INK else "normal")
+    a.axvline(cls["prevalence"], color=V.INK2, lw=0.8, ls=(0, (3, 2)))
+    a.set_yticks(range(len(rows)), [r[0] for r in rows[::-1]], fontsize=8.5)
+    a.set_xlim(0, max(r[1] for r in rows) * 1.3); a.set_title("Where carbon is lost: PR-AUC"); a.grid(axis="y", visible=False)
+    a = ax[1]
+    w = cls.get("custom_folds")
+    if w is not None and len(w):
+        wc = w[[c for c in w if c.startswith("weight: ")]]
+        names = [c.replace("weight: ", "") for c in wc]
+        mu, lo, hi = wc.mean().values, wc.min().values, wc.max().values
+        a.barh(range(len(names)), mu, color=[MODEL_COLOR.get(n.replace(" (tuned)", ""), "#7d7c77") for n in names], height=0.6)
+        a.errorbar(mu, range(len(names)), xerr=[mu - lo, hi - mu], fmt="none", ecolor=V.INK2, lw=1, capsize=3)
+        a.set_yticks(range(len(names)), names, fontsize=8.5)
+        a.axvline(0, color=V.INK2, lw=0.8)
+    a.set_title("How the stack weighs its models"); a.set_xlabel("meta-learner weight (log-odds)\nmean, whiskers = range over 5 folds", fontsize=8)
+    a.grid(axis="y", visible=False)
+    a = ax[2]
+    t = reg["table"]
+    rstd = t[~t.index.str.startswith("Baseline") & (t.index != CUSTOM)]
+    bstd = rstd["r2"].idxmax()
+    vals = [(f"Best standard\n({bstd})", t.loc[bstd, "r2"], t.loc[bstd, "rmse"], REG_COLOR.get(bstd, BASE_COLOR)), ("Ours", t.loc[CUSTOM, "r2"], t.loc[CUSTOM, "rmse"], V.INK)]
+    for i, (lab, r2, rmse, c) in enumerate(vals[::-1]):
+        a.barh(i, r2, color=c, height=0.55)
+        a.text(max(r2, 0), i, f" R² {r2:.3f}\n RMSE {rmse:.0f}", va="center", fontsize=8.5, fontweight="bold" if c == V.INK else "normal")
+    a.set_yticks(range(len(vals)), [v[0] for v in vals[::-1]], fontsize=8.5); a.set_xlim(0, 1.35)
+    a.set_title("How much carbon: biomass R²"); a.grid(axis="y", visible=False)
+    g = cls["table"]
+    V.headline(fig, f"Our model: {CUSTOM}",
+               f"PR-AUC {g.loc[CUSTOM, 'pr_auc']:.3f} vs {std.loc[best_std, 'pr_auc']:.3f} for the best standard model · ROC-AUC {g.loc[CUSTOM, 'roc_auc']:.3f} · "
+               f"Brier {g.loc[CUSTOM, 'brier']:.4f} · carbon total error {g.loc[CUSTOM, 'carbon_error_pct']:+.0f}%")
+    V.source(fig, "Spatial 5-fold CV; tuning and blend weights from an inner spatial CV on the training blocks only · dashed line: base rate")
+    return fig
+
+
+def custom_summary(ds):
+    """Our model against the best standard model on every disaster (from the ml_benchmark table)."""
+    t = ds.tables.get("ml_benchmark")
+    if t is None or CUSTOM not in set(t["model"]):
+        return None, None
+    rows = []
+    for cid, g in t.groupby("case_id"):
+        c = g[g["task"].str.startswith("where")].set_index("model")
+        r = g[g["task"].str.startswith("how")].set_index("model")
+        cs, rs = c[~c.index.str.startswith("Baseline") & (c.index != CUSTOM)], r[~r.index.str.startswith("Baseline") & (r.index != CUSTOM)]
+        if CUSTOM not in c.index or cs.empty:
+            continue
+        b, br = cs["pr_auc"].idxmax(), rs["r2"].idxmax()
+        rows.append({"case_id": cid, "best standard model": b, "PR-AUC standard": cs.loc[b, "pr_auc"], "PR-AUC ours": c.loc[CUSTOM, "pr_auc"],
+                     "ROC-AUC standard": cs.loc[b, "roc_auc"], "ROC-AUC ours": c.loc[CUSTOM, "roc_auc"],
+                     "Brier best standard": cs["brier"].min(), "Brier ours": c.loc[CUSTOM, "brier"],
+                     "carbon error % (best-calibrated standard)": cs.loc[cs["brier"].idxmin(), "carbon_error_pct"], "carbon error % ours": c.loc[CUSTOM, "carbon_error_pct"],
+                     "best standard biomass model": br, "R² standard": rs.loc[br, "r2"], "R² ours": r.loc[CUSTOM, "r2"]})
+    d = pd.DataFrame(rows).set_index("case_id")
+    fig, ax = plt.subplots(1, 3, figsize=(13, 5.2), sharey=True)
+    fig.subplots_adjust(left=0.07, right=0.985, top=0.78, bottom=0.11, wspace=0.12)
+    yy = np.arange(len(d))[::-1]
+    for a, (s_, o_, title) in zip(ax, [("PR-AUC standard", "PR-AUC ours", "PR-AUC (where carbon is lost)"), ("ROC-AUC standard", "ROC-AUC ours", "ROC-AUC"),
+                                       ("R² standard", "R² ours", "R² (how much carbon)")]):
+        for y0, (cid, r) in zip(yy, d.iterrows()):
+            a.plot([r[s_], r[o_]], [y0, y0], color=V.GRID, lw=2.2, zorder=1)
+        a.scatter(d[s_], yy, s=46, color=V.C[0], label="best standard model", zorder=2, edgecolor=V.SURF, lw=1)
+        a.scatter(d[o_], yy, s=46, color=V.INK, label="ours", zorder=3, edgecolor=V.SURF, lw=1)
+        gain = (d[o_] - d[s_]).mean()
+        a.set_title(f"{title}\nmean change {gain:+.3f}", fontsize=10); a.grid(axis="y", visible=False)
+    ax[0].set_yticks(yy, d.index); ax[0].legend(fontsize=8, loc="lower right")
+    wins = int((d["PR-AUC ours"] > d["PR-AUC standard"]).sum())
+    V.headline(fig, "Our model against the best standard model on every disaster",
+               f"Ours has the higher PR-AUC on {wins} of {len(d)} disasters · the best standard model is picked after seeing the test scores, ours is fixed in advance")
+    return fig, d
+
+
 CLS_INFO = {
     "Logistic regression": ("linear", "log-odds of loss as a weighted sum of the features; features standardised"),
     "Naive Bayes": ("probabilistic", "Gaussian naive Bayes: each feature's distribution per class, assumed independent"),
@@ -531,6 +841,10 @@ CLS_INFO = {
     "Gradient boosting": ("ensemble of trees (boosting)", "250 shallow trees added one by one to fix the previous errors; learning rate 0.06, L2 1.0"),
     "Neural network (MLP)": ("neural network", "2 hidden layers (64 and 32 neurons, ReLU), L2 1e-3, early stopping; features standardised"),
     "Support vector machine": ("kernel", f"RBF kernel, C = 2, Platt-scaled probabilities; trained on {SVM_MAX:,} cells per fold; standardised"),
+    CUSTOM: ("ours: spatial context + tuned stacked ensemble",
+             "cell features + 28 neighbourhood features (means at 1.5 / 3.5 km, cell minus surroundings, terrain roughness, forest fragmentation, "
+             "clearing pressure at 6.5 km); boosting tuned over 4 settings and a logistic meta-learner over boosting, extra trees, random forest "
+             "and logistic regression, both fitted by an inner spatial CV on the training blocks only"),
 }
 REG_INFO = {
     "Linear regression (ridge)": ("linear", "biomass as a weighted sum of the features, ridge penalty 1.0; standardised"),
@@ -540,6 +854,9 @@ REG_INFO = {
     "Gradient boosting": ("ensemble of trees (boosting)", "300 boosting rounds, learning rate 0.06"),
     "Neural network (MLP)": ("neural network", "2 hidden layers (64, 32), L2 1e-3, early stopping; standardised"),
     "Support vector machine": ("kernel", f"ε-SVR, RBF kernel, C = 30, ε = 5 Mg/ha; {SVM_MAX:,} training cells per fold; standardised"),
+    CUSTOM: ("ours: spatial context + tuned stacked ensemble",
+             "cell features + neighbourhood features (without the neighbours' biomass, which is the target); boosting tuned over 3 settings "
+             "and a non-negative linear blend of boosting, extra trees, random forest and kNN, fitted by an inner spatial CV"),
 }
 
 

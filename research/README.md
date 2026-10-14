@@ -13,8 +13,8 @@ research/
 ```
 
 ```
-make notebooks             # run every notebook (15-25 min), from the AI folder
-make notebooks CASE=B10    # run one disaster
+make notebooks             # run every notebook (about 2 hours on 2 cores), from the AI folder
+make notebooks CASE=B10    # run one disaster (5-12 min)
 make notebooks-open        # open them in JupyterLab
 make data                  # fetch / refresh the data (adds the Earth Engine datasets), then run the notebooks
 ```
@@ -30,7 +30,9 @@ make data                  # fetch / refresh the data (adds the Earth Engine dat
 4. **Machine learning 1: where is forest carbon lost?** Each 500 m cell of forest in the 80 km study box: did it lose ≥ 5 % of its
    forest in the event years?
 5. **Machine learning 2: how much carbon is in the forest?** Each cell's above-ground biomass (ESA CCI, Mg/ha).
-6. **Predict where the carbon goes**: the tonnes lost (observed and machine-learning predicted) through the FORMIND carbon cycle
+6. **Our model (NusaCarbon stack)**: what it scores on this disaster, an ablation of where its gain comes from, and the
+   weights it gives its members, fold by fold.
+7. **Predict where the carbon goes**: the tonnes lost (observed and machine-learning predicted) through the FORMIND carbon cycle
    (burned now / decaying / soil), and where the wind carries the CO₂.
 
 ### The models
@@ -38,7 +40,26 @@ make data                  # fetch / refresh the data (adds the Earth Engine dat
 | Task 1: where carbon is lost (classification) | Task 2: how much carbon (regression) |
 |---|---|
 | Logistic regression · Naive Bayes · k-nearest neighbours · Decision tree · Random forest · Gradient boosting · Neural network (MLP) · Support vector machine | Linear regression (ridge) · k-nearest neighbours · Decision tree · Random forest · Gradient boosting · Neural network (MLP) · Support vector machine |
+| **Ours: NusaCarbon stack** | **Ours: NusaCarbon stack (regression)** |
 | Baselines: base rate, "nearest earlier clearing" rule | Baseline: mean |
+
+### Our model: NusaCarbon stack
+
+A cell's own features miss what surrounds it: forest beside a fresh clearing, on a slope steeper than its neighbours, or in
+a fragmented patch is at more risk than the same forest inside an intact block. The model has two parts.
+
+1. **Spatial-context features (28).** Neighbourhood means of the cell features at 1.5 and 3.5 km, the cell minus its
+   3.5 km surroundings, terrain roughness, the share of forest cells around (2.5 and 6.5 km) and clearing pressure at 6.5 km.
+   They are computed from the *input* features of the neighbours, never from their target, so they exist for any cell at
+   prediction time and cannot leak the answer across folds. (For biomass, the neighbours' biomass is left out: it is the target.)
+2. **A tuned stacked ensemble.** Inside each training fold, the training blocks are split again into 3 groups of whole blocks
+   (inner spatial cross-validation). That inner split picks the gradient-boosting setting (4 candidates) and produces
+   out-of-fold predictions of tuned boosting, extra trees, random forest and logistic regression; a logistic meta-learner
+   on their log-odds learns how much to trust each one and calibrates the probabilities. For biomass the members are
+   boosting, extra trees, random forest and kNN with a non-negative linear blend. The test blocks are never touched.
+
+Each notebook also runs an **ablation**: random forest on the cell features, random forest + context, and the full model,
+so the gain from the context features and from the stacking can be read separately.
 
 Features of each cell: tree cover in 2000, standing forest share, clearing in the 3 years before (in the cell and within 1.5 km),
 distance to earlier clearing, to water / coast, to the event (and to the epicentre for earthquakes), elevation, slope, and (task 1)

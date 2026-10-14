@@ -1,0 +1,12 @@
+case_id,quantity,value,unit,note,source,url,checked
+B10,earthquake-induced landslides mapped,1273.0,landslides,inventory used for susceptibility modelling,Arifianti et al. 2023,https://hrcak.srce.hr/en/307307,checked
+B12,deaths in NTT from Cyclone Seroja (as of 6 Apr 2021),84.0,people,16 of them in Lembata; 103 missing,BNPB via Databoks,https://databoks.katadata.co.id/en/environment/statistics/587825aba7ac1f7/the-death-toll-from-tropical-cyclone-seroja-in-ntt-reaches-84-people,checked
+B12,deaths in Lembata,16.0,people,,BNPB via Databoks,https://databoks.katadata.co.id/en/environment/statistics/587825aba7ac1f7/the-death-toll-from-tropical-cyclone-seroja-in-ntt-reaches-84-people,checked
+B01,radar damage map of pyroclastic flows and lahars,,map,"Sentinel-1, 7 Dec 2021 vs Aug-Nov 2021, 30 m",EOS-RS / Sentinel Asia,https://sentinel-asia.org/EO/2021/article20211204ID/EOS/EOS-RS_202112_DPM_S1_Indonesia_Semeru_Volcano_v0.8_TXT.txt,checked
+G13,eruption start,,date 2024-04-16,Landsat 12 Apr (before) and 20 Apr (after) 2024,NASA Earth Observatory,https://science.nasa.gov/earth/earth-observatory/a-blanket-of-ash-from-ruang-152716/,checked
+G15,duration of flooding in Sintang,30.0,days (about one month),late Oct to ~21 Nov 2021,Antara News,https://en.antaranews.com/news/201073/understanding-sintang-flood-through-spatial-analysis,checked
+G15,accumulated rainfall,294.0,mm,,Antara News,https://en.antaranews.com/news/201073/understanding-sintang-flood-through-spatial-analysis,checked
+G15,river discharge vs capacity,15877.0,"m3/s (capacity 12,280)",,Antara News,https://en.antaranews.com/news/201073/understanding-sintang-flood-through-spatial-analysis,checked
+NATIONAL,carbon released by the 1997 Indonesian peat and forest fires,1.69,Gt C (range 0.81-2.57),mid-point of the range,Page et al. 2002,https://ideas.repec.org/a/nat/nature/v420y2002i6911d10.1038_nature01131.html,checked
+EXTERNAL,carbon in trees killed by Hurricane Katrina,105.0,Tg C (range 92-112),Break-group reference outside Indonesia,Chambers et al. 2007,https://www.loe.org/images/content/080104/Chamberscience.pdf,checked
+EXTERNAL,"field-measured windthrow tree mortality, Central Amazon",26.9,% (+/- 11.1),single 2015 storm,Emmert et al. 2023,https://doaj.org/article/088bf8d30cdf40a69bf193bec07e8f3e,checked

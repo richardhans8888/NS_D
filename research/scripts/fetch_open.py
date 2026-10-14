@@ -107,7 +107,8 @@ def hansen_layer(layer, w, n, rows, cols):
     for top, left in _tiles10(w, n, w + cols * RES, n - rows * RES):
         lat = f"{abs(top):02d}{'N' if top >= 0 else 'S'}"
         lon = f"{abs(left):03d}{'E' if left >= 0 else 'W'}"
-        _paste(HANSEN.format(layer=layer, lat=lat, lon=lon), out, tf, Resampling.nearest)
+        # no nodata on either side: newer GDAL (3.10+) otherwise shifts every valid 0 ("no loss") to 1 to avoid a nodata clash
+        _paste(HANSEN.format(layer=layer, lat=lat, lon=lon), out, tf, Resampling.nearest, dst_nodata=None)
     return out
 
 

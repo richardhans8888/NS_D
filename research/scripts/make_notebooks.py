@@ -47,7 +47,7 @@ def case_nb(c: dict) -> nbf.NotebookNode:
         code("df = M.table(case)\nV.show(M.data_maps(case, df))"),
         md("## 4 · Machine learning 1: where is forest carbon lost?\n"
            "Target: a 500 m cell lost at least 5 % of its standing forest in the event years. "
-           "Eight models and two baselines, tested with spatial cross-validation."),
+           "Eight standard models, our model (NusaCarbon stack) and two baselines, all tested with the same spatial cross-validation."),
         code("V.show(M.cv_map(case, df))"),
         code("M.model_table('cls')"),
         code("cls = M.benchmark_classification(df)\nM.show_table(cls['table'])"),
@@ -55,11 +55,22 @@ def case_nb(c: dict) -> nbf.NotebookNode:
         code("V.show(M.confusion(cls))\nV.show(M.importance_chart(cls, M.importance(cls)))"),
         code("V.show(M.risk_map(case, cls))\nV.show(M.carbon_check(cls))"),
         md("## 5 · Machine learning 2: how much carbon is in the forest?\n"
-           "Target: ESA CCI above-ground biomass of each cell's forest. Seven models and a baseline, same spatial cross-validation."),
+           "Target: ESA CCI above-ground biomass of each cell's forest. Seven standard models, our model and a baseline, same spatial cross-validation."),
         code("M.model_table('reg')"),
         code("reg = M.benchmark_regression(df)\nM.show_table(reg['table'], 'reg')"),
         code("V.show(M.regression_chart(reg))\nM.save(case, cls, reg)"),
-        md("## 6 · Predict where the carbon goes\n"
+        md("## 6 · Our model: NusaCarbon stack\n"
+           "A cell's own features miss what surrounds it: forest beside a fresh clearing, on a slope steeper than its neighbours or in a "
+           "fragmented patch is at more risk than the same forest inside an intact block. Our model adds 28 spatial-context features "
+           "(computed from the input features of the neighbouring cells, never from their target) and combines tuned gradient boosting, "
+           "extra trees, random forest and logistic regression with a logistic meta-learner. The boosting settings and the blend weights are "
+           "chosen by an inner spatial cross-validation on the training blocks only, so the test blocks stay unseen."),
+        code("V.show(M.custom_chart(cls, reg))"),
+        md("**Ablation**: what the context features add, and what the tuned stack adds on top (out-of-fold scores)."),
+        code("cls['ablation'].round(3)"),
+        md("**Inside the model**, fold by fold: the meta-learner's weight for each member and the boosting setting the inner cross-validation picked."),
+        code("display(cls['custom_folds'].round(3))\nreg['custom_folds'].round(3)"),
+        md("## 7 · Predict where the carbon goes\n"
            "Carbon lost from the best-calibrated model (lowest Brier score), then the FORMIND carbon cycle and the wind."),
         code("m = cls['calibrated']\nV.show(V.predict(case, float(cls['table'].loc[m, 'carbon_lost_pred_t']), m))"),
     ]
@@ -84,6 +95,12 @@ def all_nb() -> nbf.NotebookNode:
              "              'how much carbon (R²)': r.loc[r.groupby('case_id')['r2'].idxmax(), 'model'].value_counts()}).fillna(0).astype(int)"),
         md("## Mean score of each model over the 12 disasters"),
         code("c.groupby('model')[['roc_auc', 'pr_auc', 'f1', 'brier']].mean().sort_values('pr_auc', ascending=False).round(3)"),
+        md("## Our model against the best standard model\n"
+           "The best standard model is chosen per disaster after seeing its test scores, which flatters it; our model is the same recipe everywhere."),
+        code("fig, gain = M.custom_summary(ds)\nV.show(fig)\ngain.round(3)"),
+        md("## Ablation: where the gain comes from"),
+        code("a = b[b['task'].str.startswith('ablation')]\n"
+             "a.pivot_table(index='case_id', columns='model', values='pr_auc').round(3)"),
         md("## Where the carbon goes, all 12"),
         code("V.show(V.predict_summary(ds.cases))\nV.pathway_table(ds.cases)"),
     ]

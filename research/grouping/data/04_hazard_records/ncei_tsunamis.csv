@@ -1,0 +1,15 @@
+case_id,id,year,month,day,hour,minute,second,eventValidity,causeCode,eqMagnitude,earthquakeEventId,numDeposits,country,locationName,regionCode,latitude,longitude,maxWaterHeight,numRunups,deathsTotal,deathsAmountOrderTotal,injuriesTotal,injuriesAmountOrderTotal,damageMillionsDollarsTotal,damageAmountOrderTotal,housesDestroyedAmountOrderTotal,housesDamagedTotal,housesDamagedAmountOrderTotal,publish,eqDepth,oceanicTsunami,deaths,deathsAmountOrder,missing,missingAmountOrder,injuries,injuriesAmountOrder,damageMillionsDollars,damageAmountOrder,housesDestroyed,housesDestroyedAmountOrder,housesDamaged,housesDamagedAmountOrder,missingTotal,missingAmountOrderTotal,housesDestroyedTotal,volcanoEventId,warningStatusId
+ALL,5685,2018,8,5,11,46,38.6,4,1,6.9,10351.0,0,INDONESIA,BALI SEA,60,-8.258,116.438,2.0,6,560.0,3.0,7733.0,4.0,509.0,4.0,3.0,83392.0,4.0,True,34.0,True,,,,,,,,,,,,,,,,,
+ALL,5689,2018,9,28,10,2,45.3,4,3,7.5,10369.0,3,INDONESIA,SULAWESI,83,-0.256,119.846,10.73,291,4340.0,4.0,10679.0,4.0,1500.0,4.0,4.0,39191.0,4.0,True,20.0,True,4340.0,4.0,667.0,3.0,10679.0,4.0,1500.0,4.0,3673.0,4.0,39191.0,4.0,667.0,3.0,3673.0,,
+ALL,5699,2018,12,22,13,55,,4,7,,,2,INDONESIA,KRAKATAU,60,-6.102,105.423,85.0,410,437.0,3.0,31943.0,4.0,250.0,4.0,3.0,2844.0,4.0,True,,True,437.0,3.0,10.0,1.0,31943.0,4.0,250.0,4.0,,3.0,2844.0,4.0,10.0,1.0,,7264.0,
+ALL,5733,2019,11,14,16,17,40.0,4,1,7.1,10457.0,0,INDONESIA,N. MOLUCCAS ISLANDS,83,1.6,126.416,0.11,8,1.0,1.0,33.0,1.0,,1.0,,30.0,1.0,True,33.0,True,,,,,,,,,,,,,,,,,
+ALL,5748,2020,5,29,5,30,,2,4,,10501.0,0,INDONESIA,LESSER SUNDA: BALI: IJEN VOLCANO,60,-8.058,114.242,3.0,1,1.0,1.0,,,,,,,,True,,False,,,,,,,,,,,,,,,,7504.0,
+ALL,5778,2018,7,28,22,47,38.7,3,1,6.4,10349.0,0,INDONESIA,BALI SEA,60,-8.24,116.508,2.5,2,17.0,1.0,355.0,3.0,,3.0,4.0,,3.0,True,14.0,True,,,,,,,,1.0,,1.0,,,,,5448.0,,
+ALL,5788,2021,6,16,4,43,7.0,4,3,5.8,10551.0,0,INDONESIA,BANDA SEA,83,-3.593,129.503,1.5,6,,,,,,1.0,,227.0,3.0,True,10.0,True,,,,,,,,,,,,,,,,,
+ALL,5816,2018,8,19,4,11,4.0,3,1,6.3,10354.0,0,INDONESIA,BALI SEA,60,-8.337,116.599,,0,2.0,1.0,1.0,1.0,,2.0,,1705.0,4.0,True,16.0,True,,,,,,,,,,,,,,,,,
+ALL,5822,2021,12,14,3,20,24.0,4,1,7.3,10591.0,0,INDONESIA,FLORES SEA,60,-7.603,122.2,0.6,7,,,98.0,2.0,,2.0,3.0,266.0,3.0,True,18.0,True,,,,,,,,1.0,1.0,1.0,1.0,1.0,,,470.0,,2.0
+ALL,5870,2019,8,2,12,3,27.0,2,1,6.9,10431.0,0,INDONESIA,W. JAVA,60,-7.282,104.791,,6,8.0,1.0,8.0,1.0,,2.0,1.0,458.0,3.0,True,49.0,True,,,,,,,,,,,,,,,13.0,,
+ALL,5871,2023,1,9,17,47,35.0,4,1,7.6,10658.0,0,INDONESIA,SOUTH MALUKU,83,-7.049,130.038,0.09,2,1.0,1.0,11.0,1.0,,2.0,1.0,327.0,3.0,True,105.0,True,,,,,,,,,,,,,,,37.0,,
+ALL,5878,2023,4,24,20,0,57.0,4,1,7.1,10682.0,0,INDONESIA,SW. SUMATRA,60,-0.799,98.524,0.11,1,,,,,,1.0,,,,True,34.0,True,,,,,,,,,,,,,,,,,
+ALL,5976,2022,11,18,13,37,8.0,4,1,6.9,10793.0,0,INDONESIA,SW. SUMATRA,60,-4.904,100.786,0.25,4,,,,,,,,,,True,25.0,True,,,,,,,,,,,,,,,,,
+ALL,6046,2025,8,16,22,38,52.0,3,1,5.8,10926.0,0,INDONESIA,SULAWESI,83,-1.282,120.727,0.02,1,2.0,1.0,44.0,1.0,,2.0,2.0,172.0,3.0,True,8.0,True,,,,,,,,,,,,,,,82.0,,

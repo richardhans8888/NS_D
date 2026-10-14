@@ -28,3 +28,7 @@ backend/ml/models/*.pt
 # research: notebook checkpoints and the data file's temporary journal
 .ipynb_checkpoints/
 research/*.sqlite-journal
+
+# grouping study: the all-in-one data file is 137 MB (over GitHub's 100 MB limit); the same data is in research/grouping/data/02_cells etc.
+research/grouping/data/grouping_data.sqlite
+research/grouping/data/02_cells/cells_all_sites.parquet

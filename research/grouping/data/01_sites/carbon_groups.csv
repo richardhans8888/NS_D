@@ -1,0 +1,6 @@
+carbon_group,what_happens,when_carbon_reaches_air,sites,site_ids
+Break,"trees snapped, flattened, buried or washed away, not burned",rots over 5-30 years,4,B02 B10 B11 B12
+Burn,heat kills trees and part of the wood burns,"part now, rest rots over years",3,B01 B03 B04
+Drown & dry,trees stand in water or drought for weeks; some die later,"slowly, months to years",2,G15 G16
+Hidden,"ash, haze or cloud changes the picture, not the trees",never (no carbon lost),2,G13 G14
+Human clearing,"people clear the forest (reference, not a disaster)","part now (burning), rest over years",5,B05 B06 B07 B08 B09
