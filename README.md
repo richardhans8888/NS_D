@@ -12,14 +12,15 @@ water regions, run the full analysis and export a printable report.
 
 ```bash
 cd ~/Documents/Binus/Semester\ 5/AI
-bash setup.sh      # once: Python environment + libraries
-bash auth.sh       # once: sign in to Earth Engine in the browser tab that opens
-bash check.sh      # tests the Earth Engine connection end to end
-bash run.sh        # opens http://localhost:8000
+make setup     # once: Python environment + libraries
+make login     # once: sign in to Earth Engine in the browser tab that opens
+make check     # tests the Earth Engine connection end to end
+make run       # opens http://localhost:8000
 ```
 
-The first account you create becomes the admin. Before `auth.sh`, the Cloud
-project must have the Earth Engine API enabled and be registered for Earth Engine.
+`make` on its own lists every command (app, research, checks, deployment). The first account you
+create becomes the admin. Before `make login`, the Cloud project must have the Earth Engine API
+enabled and be registered for Earth Engine.
 
 ## Cloud database
 
@@ -30,10 +31,10 @@ To put them in the cloud:
 2. In the project, click **Connect** → **Session pooler** and copy the URI.
 3. Run, with your password filled in:
    ```bash
-   bash cloud-db.sh "postgresql://postgres.xxxx:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
+   make cloud-db URL="postgresql://postgres.xxxx:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
    ```
    It tests the connection, creates the tables, copies every user, project and run, and writes `DATABASE_URL` to `.env`.
-4. Restart `bash run.sh`. Settings → Database now shows "Supabase cloud database".
+4. Restart `make run`. Settings → Database now shows "Supabase cloud database".
 
 Any Postgres works the same way (Neon, Google Cloud SQL).
 
@@ -53,19 +54,24 @@ Every run is stored with its provenance (datasets, windows, constants, code
 version) and an append-only audit log. Results are labelled **screening
 estimates**: above-ground live biomass only, not verified credits.
 
-## Other commands
+## Research
 
 ```bash
-bash count.sh          # GEDI go/no-go count for all 28 cases → outputs/gedi_counts_box40.csv
-bash build-web.sh      # rebuild the web app after editing frontend/src (needs Node.js)
+make data                  # fetch every dataset for the 12 disasters into research/nusacarbon_data.sqlite
+make notebooks             # run the 12 disaster notebooks + the all-cases benchmark (about 25 min)
+make notebooks-open        # open them in JupyterLab
+make gedi-count            # GEDI go/no-go count for the 28 stress-test cases
+make web                   # rebuild the web app after editing frontend/src (needs Node.js)
 ```
+
+See `research/README.md` for the datasets, models and how accuracy is measured.
 
 - `http://localhost:8000/docs` lists every API endpoint.
 - `http://localhost:8000/check` is the original Earth Engine data-check map.
 
 ## Development mode
 
-`NC_SIMULATE_EE=1 bash run.sh` serves generated numbers instead of calling Earth
+`NC_SIMULATE_EE=1 make run` serves generated numbers instead of calling Earth
 Engine, for UI work offline. Every screen then shows an amber "Simulated data"
 banner. Never demo in this mode.
 
@@ -73,7 +79,8 @@ banner. Never demo in this mode.
 
 ```
 AI/
-├── setup.sh auth.sh check.sh run.sh count.sh cloud-db.sh build-web.sh
+├── Makefile                 every command: make help
+├── scripts/                 what the commands run: setup/ app/ research/ tests/
 ├── .env                     project ID, database URL, settings
 ├── backend/app/
 │   ├── main.py              FastAPI app, serves the web app
@@ -88,5 +95,6 @@ AI/
 ├── frontend/
 │   ├── src/                 React app (pages, workspace, components)
 │   └── dist/                built app, served by the backend
+├── research/                the 12-disaster study: notebooks, data file, models
 └── reference/               00_count_gedi.js, PROJECT_PLAN.md
 ```

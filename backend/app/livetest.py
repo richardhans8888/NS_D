@@ -1,4 +1,4 @@
-"""bash livetest.sh -> pulls every live feed once, measures carbon, writes outputs/live-test.json"""
+"""make test-feeds -> pulls every live feed once, measures carbon, writes outputs/live-test.json"""
 import json
 import time
 

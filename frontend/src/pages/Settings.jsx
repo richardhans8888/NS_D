@@ -32,7 +32,7 @@ export default function SettingsPage() {
         </div>
         {system?.google_sign_in
           ? <p className="muted" style={{ fontSize: 13, lineHeight: 1.55 }}>People can sign in with their Google account. Redirect URI in use: <code>{system.google_redirect_uri}</code></p>
-          : <p className="muted" style={{ fontSize: 13, lineHeight: 1.55 }}>Create an OAuth client in Google Cloud (Web application, redirect URI <code>{system?.google_redirect_uri}</code>), then run <code>bash google-signin.sh "CLIENT_ID" "CLIENT_SECRET"</code> and restart.</p>}
+          : <p className="muted" style={{ fontSize: 13, lineHeight: 1.55 }}>Create an OAuth client in Google Cloud (Web application, redirect URI <code>{system?.google_redirect_uri}</code>), then run <code>make google-signin ID="CLIENT_ID" SECRET="CLIENT_SECRET"</code> and restart.</p>}
       </div>
 
       <div className="card card-pad" style={{ marginBottom: 16 }} id="status">
@@ -57,7 +57,7 @@ export default function SettingsPage() {
           <div style={{ marginTop: 16, fontSize: 13, lineHeight: 1.55 }} className="muted">
             Projects are stored on this computer. To move them to the cloud, create a free Supabase project (region: Singapore), copy its
             <b> Session pooler</b> connection string, then run in Terminal:
-            <pre style={{ background: 'var(--elev-2)', padding: 12, borderRadius: 10, fontSize: 12, overflow: 'auto', color: 'var(--ink)' }}>bash cloud-db.sh "postgresql://postgres.xxxx:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"</pre>
+            <pre style={{ background: 'var(--elev-2)', padding: 12, borderRadius: 10, fontSize: 12, overflow: 'auto', color: 'var(--ink)' }}>make cloud-db URL="postgresql://postgres.xxxx:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"</pre>
             Existing users, projects and runs are copied across automatically.
           </div>
         )}

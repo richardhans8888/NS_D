@@ -1,4 +1,4 @@
-"""Connection check. Run with ./check.sh
+"""Connection check. Run with make check
 
 Walks through every link in the chain (library → login → project → datasets →
 a real GEDI count → a real map tile) and stops at the first broken one with
@@ -40,7 +40,7 @@ def main() -> int:
         import ee
         step("Python + earthengine-api", True, f"Python {platform.python_version()}, earthengine-api {ee.__version__}")
     except ImportError as e:
-        step("Python + earthengine-api", False, str(e), "Run ./setup.sh first.")
+        step("Python + earthengine-api", False, str(e), "Run make setup first.")
         save()
         return 1
 
@@ -52,7 +52,7 @@ def main() -> int:
         k = Path(config.EE_SERVICE_ACCOUNT_KEY)
         step("Service-account key", k.exists(), str(k), None if k.exists() else "Fix EE_SERVICE_ACCOUNT_KEY in .env")
     else:
-        step("Saved Google login", cred.exists(), str(cred), None if cred.exists() else "Run ./auth.sh")
+        step("Saved Google login", cred.exists(), str(cred), None if cred.exists() else "Run make login")
 
     st = ee_client.init()
     step(f"Initialise project {config.EE_PROJECT}", st["ok"], st["mode"] or (st["error"] or "")[:300],
@@ -120,7 +120,7 @@ def main() -> int:
 
     save()
     ok = all(s["ok"] for s in report["steps"])
-    print("\nAll good — run ./run.sh and open http://localhost:8000" if ok else "\nSome steps failed — see above.")
+    print("\nAll good — run make run and open http://localhost:8000" if ok else "\nSome steps failed — see above.")
     return 0 if ok else 1
 
 

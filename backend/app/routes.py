@@ -515,9 +515,11 @@ def stress_cases(u: User = Depends(current_user)):
 # ------------------------------------------------------------------ live disasters
 
 @router.get("/live")
-def live_feed(region: str = "indonesia", refresh: bool = False, u: User = Depends(current_user)):
+def live_feed(region: str = "indonesia", refresh: bool = False, complete: bool = False, u: User = Depends(current_user)):
+    """Answers at once with the latest snapshot; "pending": true means a fresh one is being built.
+    The page then asks again with complete=1, which waits for it."""
     from . import live
-    return live.get(region, refresh)
+    return live.get(region, refresh, complete)
 
 
 class EventIn(BaseModel):

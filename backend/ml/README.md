@@ -16,12 +16,12 @@ A multi-task U-Net (Ronneberger et al. 2015) that reads 14 bands per 10 m pixel 
 ## Run it (on the Mac, from the AI folder)
 
 ```bash
-bash setup-ml.sh            # PyTorch 2.9.1 (Apple GPU / MPS when available)
-bash train-cnn.sh           # data from Earth Engine → train 40 epochs → quantization study
-bash run.sh                 # the app now runs the CNN after every detection and in every analysis
+make setup-ml            # PyTorch 2.9.1 (Apple GPU / MPS when available)
+make train-cnn           # data from Earth Engine → train 40 epochs → quantization study
+make run                 # the app now runs the CNN after every detection and in every analysis
 ```
 
-`bash train-cnn.sh 100 60` uses 100 patches per region and 60 epochs. `bash train-cnn.sh --skip-data` retrains on the patches you already have.
+`make train-cnn ARGS="100 60"` uses 100 patches per region and 60 epochs. `make train-cnn ARGS="--skip-data"` retrains on the patches you already have.
 
 ## Outputs for the paper (`backend/ml/models/`)
 
@@ -39,7 +39,7 @@ bash run.sh                 # the app now runs the CNN after every detection and
 4. **INT8 static (post-training)**: Conv-BN-ReLU fused, weights per-channel, activations calibrated on 32 training patches. Uses the qnnpack engine on Apple silicon and fbgemm on x86.
 5. **INT8 QAT**: quantization-aware training. Fake-quant nodes are inserted and the network is fine-tuned for 3 epochs before conversion.
 
-In a pipeline test on synthetic data, static INT8 was 3.9× smaller and 3.6× faster than FP32, for −0.004 mIoU. Your real numbers come from `train-cnn.sh`.
+In a pipeline test on synthetic data, static INT8 was 3.9× smaller and 3.6× faster than FP32, for −0.004 mIoU. Your real numbers come from `make train-cnn`.
 
 ## Honest limits
 
@@ -53,7 +53,7 @@ In a pipeline test on synthetic data, static INT8 was 3.9× smaller and 3.6× fa
   - local maxima in 1 ha plots;
   - diameter from height, by inverting Chave et al. (2014) eq. 6a;
   - biomass from Chave eq. 4.
-- **Drone or aerial RGB at 10–50 cm (`ml/deepforest_count.py`).** Install with `bash setup-ml.sh --deepforest`, then run `python -m ml.deepforest_count ortho.tif`. DeepForest (Weinstein et al. 2020) is a RetinaNet CNN. It writes one box per crown to CSV and GeoJSON.
+- **Drone or aerial RGB at 10–50 cm (`ml/deepforest_count.py`).** Install with `make setup-ml DEEPFOREST=1`, then run `python -m ml.deepforest_count ortho.tif`. DeepForest (Weinstein et al. 2020) is a RetinaNet CNN. It writes one box per crown to CSV and GeoJSON.
 - **Detectree2 (Ball et al. 2023).** This is Mask R-CNN trained on Malaysian Borneo and is the stronger choice for Indonesian forest. It needs detectron2, which is easiest on Linux with an NVIDIA GPU.
 
 ## Cite

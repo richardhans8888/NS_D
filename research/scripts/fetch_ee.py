@@ -1,4 +1,4 @@
-"""Earth Engine data for the 12 real-disaster cases (needs your Earth Engine login: run through fetch-research.sh).
+"""Earth Engine data for the 12 real-disaster cases (needs your Earth Engine login: run through make data).
 
 Everything goes into the one data file research/nusacarbon_data.sqlite (tables have a case_id column):
 

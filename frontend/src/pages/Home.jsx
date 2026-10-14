@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowDown, ArrowUpRight, Plus, RefreshCw, X, ChevronRight } from 'lucide-react'
 import { get, post } from '../api'
+import { loadLive } from '../lib/liveFeed'
 import { useAuth } from '../auth'
 import { useToast } from '../toast'
 import { num, parseDate } from '../format'
@@ -58,11 +59,13 @@ export default function Home() {
   const [fitKey, setFitKey] = useState(0)
   const [, tick] = useState(0)
 
+  const seq = useRef(0)
   const load = async (refresh = false) => {
+    const me = ++seq.current
     setLoading(true)
-    try { setData(await get(`/api/live?region=${region}${refresh ? '&refresh=1' : ''}`)) }
-    catch (e) { toast('Live feed: ' + (e.hint || e.message), { error: true }) }
-    finally { setLoading(false) }
+    try { await loadLive(region, { refresh, onData: setData, isCurrent: () => me === seq.current }) }
+    catch (e) { if (me === seq.current) toast('Live feed: ' + (e.hint || e.message), { error: true }) }
+    finally { if (me === seq.current) setLoading(false) }
   }
   useEffect(() => { setSel(null); setData(null); load() }, [region])
   useEffect(() => { const t = setInterval(() => load(), 5 * 60000); const u = setInterval(() => tick((x) => x + 1), 30000); return () => { clearInterval(t); clearInterval(u) } }, [region])
@@ -104,7 +107,7 @@ export default function Home() {
 
         <header className="live-top">
           <Seg value={region} onChange={(v) => { if (v === region) { setSel(null); setFitKey((k) => k + 1) } else setRegion(v) }} options={[{ value: 'indonesia', label: 'Indonesia' }, { value: 'world', label: 'World' }]} />
-          <span className="live-pill"><i className={loading ? 'busy' : ''} />{loading && !data ? 'Connecting to live feeds…' : <>Live · updated {since(data?.updated_at)}</>}</span>
+          <span className="live-pill"><i className={loading ? 'busy' : ''} />{loading && !data ? 'Connecting to live feeds…' : data?.pending ? <>Live · {data.updated_at ? `updated ${since(data.updated_at)} · ` : ''}refreshing…</> : <>Live · updated {since(data?.updated_at)}</>}</span>
           <button className="icon-btn glass-btn" onClick={() => load(true)} title="Refresh now" disabled={loading}><RefreshCw size={15} className={loading ? 'spinning' : ''} /></button>
           <AILiveButton onClick={() => setAi(true)} busy={loading} />
           <button className="hz-btn" onClick={() => setGuide(ev?.type || 'storm')}><HazardIcon type="storm" size={14} color="currentColor" /> Hazard guide</button>

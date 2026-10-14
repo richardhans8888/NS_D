@@ -72,7 +72,7 @@ def hint(err: str | None) -> str | None:
     e = err.lower()
     p = config.EE_PROJECT
     if any(s in e for s in ("authorize access", "credentials", "authenticate", "refresh token", "invalid_grant")):
-        return "Not signed in. Run ./auth.sh in Terminal, then click Retry (or re-run the command)."
+        return "Not signed in. Run make login in Terminal, then click Retry (or re-run the command)."
     if "has not been used in project" in e or "service_disabled" in e or "api has not been" in e or "is disabled" in e:
         return f"Earth Engine API is off. Enable it: https://console.cloud.google.com/apis/library/earthengine.googleapis.com?project={p}"
     if "not registered" in e or "not signed up" in e or "register" in e:

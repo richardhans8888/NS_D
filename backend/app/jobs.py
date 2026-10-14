@@ -211,7 +211,7 @@ def analyse(geometry: dict, params: dict, job: dict | None = None) -> tuple[dict
             from ml import info
             if not info.status()["trained"]:
                 results["cnn"] = None
-                st("cnn", "done", detail="Not trained yet: bash setup-ml.sh, then bash train-cnn.sh")
+                st("cnn", "done", detail="Not trained yet: make setup-ml, then make train-cnn")
                 return
             from ml import infer
             results["cnn"] = infer.predict(geometry)

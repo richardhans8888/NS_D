@@ -184,7 +184,7 @@ export default function TreeLab() {
           {bench ? (
             <table className="tl-tbl"><thead><tr><th>Trees/ha</th><th>Precision</th><th>Recall</th><th>F1</th><th>Crown Ø MAE</th><th>Bias</th></tr></thead>
               <tbody>{bench.rows.map((r) => <tr key={r.trees_per_ha}><td>{r.trees_per_ha}</td><td>{r.precision}</td><td>{r.recall}</td><td><b>{r.f1}</b></td><td>{r.cd_mae_m} m</td><td>{r.cd_bias_m} m</td></tr>)}</tbody></table>
-          ) : <p className="tl-note">Run <code>bash train-allometry.sh</code> to produce the benchmark.</p>}
+          ) : <p className="tl-note">Run <code>make train-allometry</code> to produce the benchmark.</p>}
           <p className="tl-note">Checks the Dalponte &amp; Coomes (2016) implementation, not field accuracy: validate against crowns on NusaCarbon drone lidar.</p>
 
           <h5 className="tl-h5">Crown + height → stem diameter on measured trees (Bueno et al. 2022 design)</h5>
@@ -197,7 +197,7 @@ export default function TreeLab() {
               <p className="tl-note">Test set: {mc.n_test.toLocaleString()} trees in {mc.test_cells} held-out site cells ({mc.region}). {mc.data}. Highlighted: the model the app uses.</p>
             </>
           ) : (
-            <p className="tl-note">Not trained yet. Download <a href="https://zenodo.org/records/6637599" target="_blank" rel="noreferrer">Tallo.csv</a> (49 MB, 498,838 measured trees) into your Downloads folder, then run <code>bash train-allometry.sh</code>. It compares regression, ANN, SVM and random forest against the published Jucker and FORMIND equations, on sites the models never saw.</p>
+            <p className="tl-note">Not trained yet. Download <a href="https://zenodo.org/records/6637599" target="_blank" rel="noreferrer">Tallo.csv</a> (49 MB, 498,838 measured trees) into your Downloads folder, then run <code>make train-allometry</code>. It compares regression, ANN, SVM and random forest against the published Jucker and FORMIND equations, on sites the models never saw.</p>
           )}
         </div>
       </div>

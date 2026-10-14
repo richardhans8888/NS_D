@@ -817,7 +817,7 @@ EE_FILES = {"gedi_footprints": "GEDI L4A biomass footprints", "gedi_features": "
 
 
 def ee_status(case: Case) -> pd.DataFrame:
-    rows = [{"dataset": label, "table": f, "status": "✓ fetched" if case.has(f) else "pending · run bash fetch-research.sh"}
+    rows = [{"dataset": label, "table": f, "status": "✓ fetched" if case.has(f) else "pending · run make data"}
             for f, label in EE_FILES.items()]
     return pd.DataFrame(rows).set_index("dataset")
 
@@ -1055,7 +1055,11 @@ def air_range(case: Case, year: float) -> tuple[float, float, float]:
 
 
 def killed_carbon_t(case: Case):
-    """Tonnes of tree carbon in the land the satellites marked as affected (change detection), or None before fetching."""
+    """Tonnes of tree carbon (incl. roots) lost in the event years: Hansen forest loss x ESA CCI biomass (ml_cells), or the
+    Earth Engine change map when that is all there is."""
+    cells = case.csv("ml_cells")
+    if cells is not None:
+        return float(cells["carbon_lost_t"].fillna(0).sum())
     s = case.json("change_summary") if case.has("change_summary") else None
     co2 = (s or {}).get("affected", {}).get("co2e_t")
     return co2 / (44 / 12) if co2 else None
@@ -1159,7 +1163,7 @@ def _drift_map(ax, case: Case, pulse: bool = True):
     return note
 
 
-def predict(case: Case):
+def predict(case: Case, predicted_t: float | None = None, model: str | None = None):
     """Where this case's carbon goes: the drift of the CO₂ it releases, and the carbon pools over the next 50 years."""
     what, cf, why = PATHWAYS.get(case.id, ("Trees killed", 0.0, ""))
     burn = cf * AGB_SHARE
@@ -1194,12 +1198,16 @@ def predict(case: Case):
     for yv in (1, 10, 30):
         mid, lo, hi = air_range(case, yv)
         lines.append((f"In the air after {yv} yr", f"{100 * mid:.0f} %  (range {100 * lo:.0f}–{100 * hi:.0f} %)"))
+    a30 = _in_air(burn, aet, 30)
     lines += [("Dead-wood half-life", f"{math.log(2) / k:.1f} yr  (site AET ≈ {aet:,.0f} mm/yr)"),
-              ("Carbon killed", f"{c_t:,.0f} t C → {c_t * 44 / 12 * _in_air(burn, aet, 30):,.0f} t CO₂ in the air by year 30" if c_t
-               else "pending: needs the Earth Engine change map")]
+              ("Carbon lost, observed", f"{c_t:,.0f} t C → {c_t * 44 / 12 * a30:,.0f} t CO₂ in the air by year 30" if c_t
+               else "pending: run fetch_open.py")]
+    if predicted_t is not None:
+        lines.append(("Carbon lost, ML", f"{predicted_t:,.0f} t C ({model}) → {predicted_t * 44 / 12 * a30:,.0f} t CO₂ by year 30"))
+    step = 0.135 if len(lines) <= 7 else 0.118
     for i, (kk, v) in enumerate(lines):
-        a3.text(0, 1 - i * 0.135, kk, fontsize=9, color=INK2, transform=a3.transAxes, va="top")
-        a3.text(0.30, 1 - i * 0.135, v, fontsize=9, color=INK, fontweight="bold", transform=a3.transAxes, va="top")
+        a3.text(0, 1 - i * step, kk, fontsize=9, color=INK2, transform=a3.transAxes, va="top")
+        a3.text(0.30, 1 - i * step, v, fontsize=9, color=INK, fontweight="bold", transform=a3.transAxes, va="top")
     headline(fig, f"{case.id} · Where the carbon goes", f"{case.name} · {what.lower()} · {why}")
     source(fig, "Drift: ERA5 hourly 100 m wind at the site via Open-Meteo · pools: FORMIND carbon cycle (Sato et al. 2007; Fischer et al. 2016), "
                 "IPCC 2006 combustion factor, roots 0.25 × AGB (Huang et al. 2021)")
@@ -1302,7 +1310,7 @@ def visualise(case: Case) -> None:
         _show(fire_series(case)); shown += 1
     if not shown:
         display(Markdown("*Satellite datasets (GEDI biomass, change detection, land cover, tree crowns, forest loss, fires) for this case "
-                         "fill in here after running `bash fetch-research.sh`.*"))
+                         "fill in here after running `make data`.*"))
 
 
 # ------------------------------------------------------------------ 6. key numbers and cross-case comparison
@@ -1432,8 +1440,65 @@ def status_matrix(cases: list[Case]):
     ax.set_yticks(range(len(cases)), [f"{c.id}" for c in cases]); ax.grid(False)
     for (i, j), v in np.ndenumerate(M):
         ax.text(j, i, "✓" if v else "·", ha="center", va="center", fontsize=9, color=SURF if v else MUTED)
-    headline(fig, "What data each case has", f"{int(M.sum())} of {M.size} case × dataset cells filled · Earth Engine columns fill after bash fetch-research.sh", y=0.995)
+    headline(fig, "What data each case has", f"{int(M.sum())} of {M.size} case × dataset cells filled · Earth Engine columns fill after make data", y=0.995)
     return fig
 
 
 show = _show
+
+# ------------------------------------------------------------------ the full datasets of one case
+
+def datasets(case: Case) -> list[tuple[str, pd.DataFrame, str]]:
+    """Every dataset this case has in the data file, as tables (maps and nested records are flattened)."""
+    src = case.ds.tables.get("sources", pd.DataFrame(columns=["dataset", "case_id", "source", "note"]))
+
+    def about(name):
+        r = src[(src["dataset"] == name) & (src["case_id"] == case.id)]
+        return f"{r['source'].iloc[0]} · {r['note'].iloc[0]}" if len(r) else ""
+    out = [("cases (this case)", pd.DataFrame([case.info]).T.rename(columns={0: "value"}), "backend/app/cases.py")]
+    for name, t in case.ds.tables.items():
+        if name in ("sources", "ee_log", "cases", "ml_benchmark") or "case_id" not in t:
+            continue
+        d = t[t["case_id"] == case.id].drop(columns="case_id")
+        if len(d):
+            out.append((name, d.dropna(axis=1, how="all").reset_index(drop=True), about(name)))
+    for (cid, name) in case.ds.docs:
+        if cid != case.id:
+            continue
+        j = case.ds.doc(cid, name)
+        if isinstance(j, dict) and j.get("type") == "FeatureCollection":
+            rows = []
+            for f in j["features"]:
+                g = f.get("geometry") or {}
+                pts = g.get("coordinates")
+                flat = []
+                def walk(c):
+                    if c and isinstance(c[0], (int, float)):
+                        flat.append(c)
+                    elif c:
+                        for x in c:
+                            walk(x)
+                walk(pts)
+                lon = round(sum(p[0] for p in flat) / len(flat), 4) if flat else None
+                lat = round(sum(p[1] for p in flat) / len(flat), 4) if flat else None
+                rows.append({**{k: v for k, v in (f.get("properties") or {}).items() if not isinstance(v, (dict, list))},
+                             "geometry": g.get("type"), "points": len(flat), "lon": lon, "lat": lat})
+            out.append((name, pd.DataFrame(rows), about(name)))
+        elif isinstance(j, dict):
+            if name == "change_summary":
+                out.append((name + " (classes)", pd.DataFrame(j.get("classes") or []), about(name)))
+            elif name == "usgs_event":
+                p = j.get("properties", {})
+                keep = {k: v for k, v in p.items() if not isinstance(v, (dict, list))}
+                out.append((name, pd.DataFrame([keep]).T.rename(columns={0: "value"}), about(name)))
+            else:
+                out.append((name, pd.json_normalize(j, max_level=1).T.rename(columns={0: "value"}), about(name)))
+    return out
+
+
+def show_datasets(case: Case, show_fn) -> None:
+    """Display every dataset in full (interactive: search, sort, page)."""
+    from IPython.display import Markdown, display
+    for name, d, about in datasets(case):
+        display(Markdown(f"### `{name}` · {len(d):,} rows × {d.shape[1]} columns\n{about}"))
+        show_fn(d.round(4) if len(d) > 1000 else d)

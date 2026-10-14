@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { X, RefreshCw, Crosshair, BookOpen, Activity, ArrowUpRight, MapPinned } from 'lucide-react'
 import { get } from '../api'
+import { loadLive } from '../lib/liveFeed'
 import { num, parseDate } from '../format'
 import { HAZARD, HazardIcon, Severity } from '../components/hazards'
 import { HAZARD_INFO } from '../components/hazardInfo'
@@ -55,11 +56,13 @@ export function useDisasters(region) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState(null)
+  const seq = useRef(0)
   const load = async (refresh = false) => {
+    const me = ++seq.current
     setLoading(true); setErr(null)
-    try { setData(await get(`/api/live?region=${region}${refresh ? '&refresh=1' : ''}`)) }
-    catch (e) { setErr(e.hint || e.message) }
-    finally { setLoading(false) }
+    try { await loadLive(region, { refresh, onData: setData, isCurrent: () => me === seq.current }) }
+    catch (e) { if (me === seq.current) setErr(e.hint || e.message) }
+    finally { if (me === seq.current) setLoading(false) }
   }
   useEffect(() => { setData(null); load() }, [region])
   useEffect(() => { const t = setInterval(() => load(), 5 * 60000); return () => clearInterval(t) }, [region])

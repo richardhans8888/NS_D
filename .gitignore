@@ -14,15 +14,15 @@ outputs/*
 !outputs/.gitkeep
 carbon-stress-app/
 
-# built web app (rebuilt by build-web.sh and by the Dockerfile)
+# built web app (rebuilt by make web and by the Dockerfile)
 frontend/node_modules/
 frontend/dist/
 
-# CNN training data and weights (large; regenerate with train-cnn.sh)
+# CNN training data and weights (large; regenerate with make train-cnn)
 backend/ml/data/
 backend/ml/models/*.pt
 
-# downloaded tools (share.sh)
+# downloaded tools (make share)
 .bin/
 
 # research: notebook checkpoints and the data file's temporary journal

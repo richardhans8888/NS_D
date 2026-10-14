@@ -14,7 +14,7 @@ export default function CnnCard({ cnn, info, busy, error, on, onToggle, onExplai
     <div className="pcard2 cnn-card2">
       <div className="head"><h4><Brain />CNN cross-check <span className="cnn-tag">U-Net</span></h4>{busy && <Spinner />}</div>
       {notTrained && (
-        <div className="chg-busy">The convolutional network is installed in the app but not trained on your machine yet. Run <code>bash setup-ml.sh</code>, then <code>bash train-cnn.sh</code>. <button className="btn-plain" onClick={onExplain}>See the network →</button></div>
+        <div className="chg-busy">The convolutional network is installed in the app but not trained on your machine yet. Run <code>make setup-ml</code>, then <code>make train-cnn</code>. <button className="btn-plain" onClick={onExplain}>See the network →</button></div>
       )}
       {busy && !cnn && <div className="chg-busy">Running the U-Net on every 10 m pixel: 14 bands in, land cover and biomass out…</div>}
       {error && !cnn && <div className="chg-busy">CNN unavailable: {error}</div>}

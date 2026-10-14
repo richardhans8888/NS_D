@@ -16,6 +16,7 @@ Event years: the event year and the next (dated events); 2020-2024 for the ongoi
 
     python research/scripts/fetch_open.py            all 12 cases (about 3-6 minutes per case)
     python research/scripts/fetch_open.py B10 B12    only these
+    python research/scripts/fetch_open.py --force    fetch again even when a case is already in the data file
 Needs: numpy, scipy, rasterio  (pip install rasterio scipy)
 """
 from __future__ import annotations
@@ -42,7 +43,7 @@ from rasterio.windows import from_bounds  # noqa: E402
 from scipy import ndimage  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import cases, get_doc, put_rows  # noqa: E402
+from common import cases, get_doc, has, put_rows  # noqa: E402
 
 RES = 0.00025                 # Hansen pixel (degrees, ~28 m)
 CELL = 18                     # pixels per cell side -> 0.0045 deg ~ 500 m
@@ -243,8 +244,12 @@ def run(c: dict) -> int:
 
 def main(argv):
     only = {a.upper() for a in argv if not a.startswith("--")}
+    force = "--force" in argv
     for c in cases():
         if only and c["case_id"] not in only:
+            continue
+        if not force and has("ml_cells", c["case_id"]):
+            print(f"{c['case_id']} already there (use --force to fetch again)")
             continue
         print(f"{c['case_id']} {c['name']}", flush=True)
         try:

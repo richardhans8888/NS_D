@@ -26,9 +26,9 @@ def status() -> dict:
            "metrics": _slim(metrics), "quantization": quant, "architecture": architecture() if torch_ok else static_architecture(),
            "classes": C.CLASSES, "class_colors": C.CLASS_COLORS, "channels": C.CHANNELS}
     if not torch_ok:
-        out["next_step"] = "bash setup-ml.sh   (installs PyTorch 2.9.1 into the app's environment)"
+        out["next_step"] = "make setup-ml   (installs PyTorch 2.9.1 into the app's environment)"
     elif not trained:
-        out["next_step"] = "bash train-cnn.sh   (downloads training patches from Earth Engine, trains, quantizes)"
+        out["next_step"] = "make train-cnn   (downloads training patches from Earth Engine, trains, quantizes)"
     return out
 
 

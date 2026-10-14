@@ -6,7 +6,7 @@ NOT Sentinel-2 (10 m pixels are larger than a crown). For Indonesian tropical fo
 (Ball et al. 2023, Mask R-CNN trained on Malaysian Borneo) is usually more accurate but needs detectron2,
 which installs most easily on Linux with an NVIDIA GPU.
 
-    pip install deepforest                       # or: bash setup-ml.sh --deepforest
+    pip install deepforest                       # or: make setup-ml DEEPFOREST=1
     python -m ml.deepforest_count plot_ortho.tif --patch 400 --score 0.3
 
 Writes <name>_crowns.csv (one box per tree, with score and crown area) and <name>_crowns.geojson when the
@@ -25,7 +25,7 @@ def run(path: str, patch: int = 400, overlap: float = 0.15, score: float = 0.3, 
     try:
         from deepforest import main as dfm
     except ImportError as e:
-        raise SystemExit("DeepForest is not installed: run  bash setup-ml.sh --deepforest") from e
+        raise SystemExit("DeepForest is not installed: run  make setup-ml DEEPFOREST=1") from e
     model = dfm.deepforest()
     try:                                    # DeepForest >= 1.4
         model.load_model(model_name="weecology/deepforest-tree", revision="main")

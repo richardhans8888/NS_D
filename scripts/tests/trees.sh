@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Real Earth Engine test of the crown -> whole-tree pipeline on a 1 x 1 km patch of Central Kalimantan forest.
-set -euo pipefail
-cd "$(dirname "$0")/backend"
-../.venv/bin/python -c "import numpy" 2>/dev/null || ../.venv/bin/pip install --quiet "numpy>=1.26"
-../.venv/bin/python - <<'PY'
+. "$(dirname "$0")/../lib.sh"
+need_venv
+need_pkg numpy "numpy>=1.26"
+cd "$ROOT/backend"
+"$PY" - <<'PYCODE'
 import json, time
 from app import ee_client, trees
 ee_client.status()
@@ -15,4 +16,4 @@ keep = ("ok", "reason", "plots", "trees_per_ha", "mean_top_height_m", "mean_crow
 print(json.dumps({k: r.get(k) for k in keep}, indent=1))
 print("largest trees:", r.get("sample_trees", [])[:3])
 print(f"{time.time() - t0:.1f} s")
-PY
+PYCODE

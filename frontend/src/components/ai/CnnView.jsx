@@ -94,8 +94,8 @@ export default function CnnView({ cnn }) {
         <div className="cnn-todo">
           <b>The network is built but not trained on your machine yet.</b>
           <ol>
-            {!s.torch_installed && <li><code>bash setup-ml.sh</code> installs PyTorch 2.9.1 (uses the Apple GPU when available).</li>}
-            <li><code>bash train-cnn.sh</code> downloads ~420 labelled patches from Earth Engine, trains for 40 epochs, tests on Papua (unseen) and runs the quantization study.</li>
+            {!s.torch_installed && <li><code>make setup-ml</code> installs PyTorch 2.9.1 (uses the Apple GPU when available).</li>}
+            <li><code>make train-cnn</code> downloads ~420 labelled patches from Earth Engine, trains for 40 epochs, tests on Papua (unseen) and runs the quantization study.</li>
             <li>Restart the app. The CNN then runs after every detection and in every analysis.</li>
           </ol>
         </div>

@@ -1,6 +1,6 @@
 """NusaCarbon MRV platform: API + web app.
 
-    bash run.sh  →  http://localhost:8000          the app
+    make run  →  http://localhost:8000          the app
                     http://localhost:8000/docs     every API endpoint
                     http://localhost:8000/check    Earth Engine data check (stress-test cases)
 """
@@ -144,4 +144,4 @@ def spa(path: str):
     index = WEB / "index.html"
     if index.exists():  # never cache the page shell, so a new build is picked up on the next load
         return FileResponse(index, headers={"Cache-Control": "no-store, max-age=0"})
-    return JSONResponse({"error": "Web app not built. Run: bash build-web.sh"}, status_code=500)
+    return JSONResponse({"error": "Web app not built. Run: make web"}, status_code=500)

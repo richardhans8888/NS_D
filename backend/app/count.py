@@ -1,9 +1,9 @@
 """The go / no-go check, from the command line.
 
-    ./count.sh                 # all 28 cases, 40 km box
-    ./count.sh --batch 1       # cases 1-10 only (same batches as the JS)
-    ./count.sh --box-km 60     # bigger box
-    ./count.sh --refresh       # ignore the cache
+    make gedi-count                 # all 28 cases, 40 km box
+    make gedi-count ARGS="--batch 1"       # cases 1-10 only (same batches as the JS)
+    make gedi-count ARGS="--box-km 60"     # bigger box
+    make gedi-count ARGS="--refresh"       # ignore the cache
 
 Writes outputs/gedi_counts_box<KM>.csv, ranked by footprint count.
 """

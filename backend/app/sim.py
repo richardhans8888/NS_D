@@ -520,7 +520,7 @@ def trees(geom: dict) -> dict:
 
 
 def cnn_status() -> dict:
-    """Simulated CNN status: the shape the app shows once train-cnn.sh has run (numbers are illustrative)."""
+    """Simulated CNN status: the shape the app shows once make train-cnn has run (numbers are illustrative)."""
     from ml.info import static_architecture
     from ml import config as MC
     per = [("water", .97, .95), ("trees", .93, .95), ("grass", .58, .49), ("flooded_vegetation", .44, .38), ("crops", .79, .74),

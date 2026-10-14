@@ -1,93 +1,93 @@
 # Research: where does forest carbon go after a disaster?
 
-12 real disasters in Indonesia (B01–B12). Two files hold everything:
+12 real disasters in Indonesia (B01–B12). **One notebook per disaster, one data file for all of them.**
 
-| File | What |
+```
+research/
+  notebooks/
+    B01_semeru_pyroclastic_flow.ipynb  …  B12_cyclone_seroja_windthrow_lembata.ipynb   one per disaster
+    00_all_cases.ipynb                  every model on every disaster, side by side
+  nusacarbon_data.sqlite                every dataset of every disaster (tables with a case_id column)
+  ncviz.py, ncml.py                     the plotting / machine-learning code the notebooks call
+  scripts/                              fetch the data into the data file, build the notebooks
+```
+
+```
+make notebooks             # run every notebook (15-25 min), from the AI folder
+make notebooks CASE=B10    # run one disaster
+make notebooks-open        # open them in JupyterLab
+make data                  # fetch / refresh the data (adds the Earth Engine datasets), then run the notebooks
+```
+
+## Each disaster notebook
+
+1. **Load the datasets** from the data file, with the list of what this disaster has.
+2. **The full datasets**: every row of every table (weather, climate normals, earthquake / storm / eruption records,
+   forest loss per year, the 500 m machine-learning cells, …) as interactive tables you can search, sort and page.
+3. **Show the data**: map, comparison windows, weather against the 1991–2020 normal, the event hour by hour, the hazard itself
+   (ShakeMap and aftershocks, eruption and tsunami records, fire weather, storm track), maps of every model feature and of the
+   forest and carbon actually lost.
+4. **Machine learning 1: where is forest carbon lost?** Each 500 m cell of forest in the 80 km study box: did it lose ≥ 5 % of its
+   forest in the event years?
+5. **Machine learning 2: how much carbon is in the forest?** Each cell's above-ground biomass (ESA CCI, Mg/ha).
+6. **Predict where the carbon goes**: the tonnes lost (observed and machine-learning predicted) through the FORMIND carbon cycle
+   (burned now / decaying / soil), and where the wind carries the CO₂.
+
+### The models
+
+| Task 1: where carbon is lost (classification) | Task 2: how much carbon (regression) |
 |---|---|
-| `nusacarbon_research.ipynb` | the notebook: **1** load the datasets → **2** show them (82 matplotlib figures) → **3** predict where the carbon goes |
-| `nusacarbon_data.sqlite` | every dataset of every case in one file (tables with a `case_id` column) |
+| Logistic regression · Naive Bayes · k-nearest neighbours · Decision tree · Random forest · Gradient boosting · Neural network (MLP) · Support vector machine | Linear regression (ridge) · k-nearest neighbours · Decision tree · Random forest · Gradient boosting · Neural network (MLP) · Support vector machine |
+| Baselines: base rate, "nearest earlier clearing" rule | Baseline: mean |
 
-`ncviz.py` is the plotting and prediction code the notebook calls; `scripts/` fetch the data into the data file.
+Features of each cell: tree cover in 2000, standing forest share, clearing in the 3 years before (in the cell and within 1.5 km),
+distance to earlier clearing, to water / coast, to the event (and to the epicentre for earthquakes), elevation, slope, and (task 1)
+biomass before the event.
 
-```
-bash research-notebooks.sh --open   # from the AI folder: re-run the notebook and open it in JupyterLab
-bash fetch-research.sh              # fetch / refresh all data (adds the Earth Engine datasets), then re-run the notebook
-```
+### How accuracy is measured (the benchmark)
 
-## The notebook
-
-1. **Load the datasets**: what is in the data file (rows, cases, source), the 12 cases, the first rows of every table, which case has which dataset.
-2. **Show the data**: the 12 cases on one map, then per case: key numbers, map, comparison windows, weather against the 1991–2020 normal, monthly rain anomaly, the event hour by hour, the hazard itself (eruption record, tsunami record, ShakeMap and aftershocks, fire weather, cyclone track) and, once fetched, the satellite data (GEDI biomass, satellite features, change detection, land cover, tree crowns, forest loss, fires and gas).
-3. **Predict where the carbon goes**: per case,
-   - **where the CO₂ drifts**: when trees burn (B01, B03, B04, B05, B06, B09), 48-hour trajectories of the smoke from the hourly ERA5 100 m wind at the event; when the wood rots instead, the month-by-month prevailing drift of the slowly released CO₂;
-   - **which pool the carbon is in over 50 years**: burned at once, released by decay, moved into the soil, still dead wood (FORMIND carbon cycle with the site's climate), with the share in the air after 1, 10 and 30 years and its range;
-   - once change detection has run, the tonnes of carbon killed and the CO₂ in the air by year 30;
-   - then all 12 cases side by side.
+- **Spatial 5-fold cross-validation.** The study box is cut into 4 × 4 km blocks; each block is held out once. Every score is
+  computed on cells the model never saw, and neighbouring cells (which look alike) never sit in both training and test, so the
+  scores are not inflated by spatial autocorrelation.
+- **Task 1 scores:** ROC-AUC (0.5 = guessing), PR-AUC (precision–recall; compare it with the base rate, the share of cells that
+  lost forest), best F1 with its precision and recall, accuracy, Brier score and a calibration curve (are the probabilities
+  honest?), a confusion matrix, permutation feature importance, a predicted-vs-actual map, and the **total carbon lost**
+  predicted by each model against the observed total.
+- **Task 2 scores:** R², RMSE (Mg/ha and % of the mean), MAE and bias, with a predicted-vs-observed plot.
+- The carbon fed into section 6 comes from the **best-calibrated** classifier (lowest Brier score): a model can rank cells well
+  and still over-count tonnes if its probabilities are too high.
+- `00_all_cases.ipynb` collects every score into one table and heatmap (the case notebooks write them to the `ml_benchmark` table).
 
 ## What is in `nusacarbon_data.sqlite`
 
-| Dataset | What | Source | Cases |
-|---|---|---|---|
-| `cases` | point, 80 km study box, 20 km event core, before / during / after / control windows, GEDI flags | `backend/app/cases.py` | all |
-| `weather_daily` | daily rain, max wind, gusts, wind direction, temperature, reference ET | ERA5 via Open-Meteo | all |
-| `weather_hourly` | hourly wind 10 m / 100 m, gusts, rain, humidity, soil moisture, event −10…+10 days | ERA5 via Open-Meteo | dated events |
-| `climate_normals` | monthly 1991–2020 rain (mean, SD, P10, P90) and temperature | ERA5 via Open-Meteo | all |
-| `ncei_tsunamis`, `ncei_volcanoes`, `ncei_earthquakes` | every Indonesian record 2017–2025 | NOAA NCEI | national (`ALL`) |
-| `ncei_records` | the NOAA records matching each case | NOAA NCEI | B01, B02, B10, B11 |
-| `usgs_aftershocks`, `usgs_event`, `shakemap_mmi`, `shakemap_pga`, `shakemap_info` | earthquake, 30-day aftershocks, ShakeMap contours | USGS ComCat + ShakeMap | B10, B11 |
-| `storm_track` | Cyclone Seroja positions with wind in knots | NASA EONET | B12 |
-| `coastlines` | Indonesia and neighbours, for maps | Natural Earth 1:10m | `ALL` |
-| `gedi_footprints` | GEDI L4A footprints (≤ 60,000 per case): lon, lat, month, biomass, SE, before/after | GEDI L4A v2.1 | after `fetch-research.sh` |
-| `gedi_features` | ≤ 6,000 footprints + their year's Sentinel-2, Sentinel-1, terrain, 1 m canopy height, Dynamic World | Earth Engine | after `fetch-research.sh` |
-| `change_summary`, `change_polygons` | burned / flooded / canopy loss / stress / recovering area and CO₂e | app change detection | after `fetch-research.sh` |
-| `dynamic_world` | land-cover hectares per class, before vs after | Dynamic World V1 | after `fetch-research.sh` |
-| `crowns`, `crown_plots` | every segmented crown: height, crown Ø → stem Ø, crown length, clear stem, biomass (3 methods), roots, carbon | 1 m canopy height + app allometry | after `fetch-research.sh` |
-| `hansen_loss` | tree-cover loss per year 2001–2024 | Hansen GFC | after `fetch-research.sh` |
-| `firms_daily`, `s5p_daily` | active-fire pixels and Sentinel-5P CO / SO₂ per day | NASA FIRMS, Sentinel-5P | fire / volcano cases, after `fetch-research.sh` |
-| `sources` | every dataset × case: source, note, citation, rows, retrieval time | | |
-| `ee_log` | which Earth Engine steps ran, and any errors | | |
+| Dataset | What | Source |
+|---|---|---|
+| `cases` | point, 80 km study box, 20 km event core, before / during / after / control windows | `backend/app/cases.py` |
+| `ml_cells` | one row per 500 m forest cell: the features above, and forest lost (`loss_frac`, `lost_ha`) and carbon lost (`carbon_lost_t`) in the event years | Hansen GFC v1.12, ESA CCI Biomass v5.01, Copernicus DEM GLO-30 (`scripts/fetch_open.py`) |
+| `hansen_loss` | tree-cover loss per year 2001–2024 in the study box | Hansen GFC v1.12 |
+| `weather_daily`, `weather_hourly`, `climate_normals` | ERA5 weather at the case point; 1991–2020 monthly normals | ERA5 via Open-Meteo |
+| `ncei_tsunamis`, `ncei_volcanoes`, `ncei_earthquakes`, `ncei_records` | Indonesian hazard records 2017–2025, and those matching each case | NOAA NCEI |
+| `usgs_aftershocks`, `usgs_event`, `shakemap_mmi`, `shakemap_pga`, `shakemap_info` | earthquake, aftershocks, ShakeMap contours (B10, B11) | USGS |
+| `storm_track` | Cyclone Seroja positions and winds (B12) | NASA EONET |
+| `coastlines` | maps | Natural Earth |
+| `gedi_footprints`, `gedi_features`, `change_summary`, `dynamic_world`, `crowns`, `firms_daily`, `s5p_daily` | Earth Engine datasets, after `make data` | GEDI, Sentinel-1/2/5P, Dynamic World, 1 m canopy height, FIRMS |
+| `ml_benchmark` | every model's scores on every disaster (written by the notebooks) | `ncml.py` |
+| `sources` | every dataset × case: source, note, citation, rows, retrieval time | |
 
-Read it in Python with `ncviz.load()` or `pd.read_sql("SELECT * FROM weather_daily", sqlite3.connect("research/nusacarbon_data.sqlite"))`; tables also open in DB Browser for SQLite. Maps and nested records are GeoJSON / JSON in the `documents` table.
-
-## The cases
-
-| ID | Case | Event | What happens to the trees |
-|---|---|---|---|
-| B01 | Semeru pyroclastic flow | 2021-12-04 | burned and buried |
-| B02 | Sunda Strait tsunami (Anak Krakatau) | 2018-12-22 | uprooted, left to rot |
-| B03 | Peat fire, OKI, South Sumatra | 2019-09-20 | burned |
-| B04 | Peat fire, Central Kalimantan | 2023-10-05 | burned |
-| B05 | Oil palm conversion, Riau | ongoing | cleared, slash burned |
-| B06 | Oil palm conversion, Central Kalimantan | ongoing | cleared, slash burned |
-| B07 | Mangrove to aquaculture, Demak | ongoing | cut, left to rot |
-| B08 | Nickel mining, Morowali | ongoing | stripped and buried |
-| B09 | Forest conversion, Merauke | ongoing | cleared, slash burned |
-| B10 | Palu earthquake landslides | 2018-09-28 | stripped and buried |
-| B11 | Cianjur earthquake landslides | 2022-11-21 | stripped and buried |
-| B12 | Cyclone Seroja windthrow, Lembata | 2021-04-04 | snapped and uprooted, left to rot |
-
-## How the prediction works
-
-- **Burned at once**: 0.32 of above-ground biomass where the trees burn (IPCC 2006 Vol. 4 Table 2.6, primary tropical forest); above-ground = 80 % of tree carbon (roots 0.25 × AGB, Huang et al. 2021). Pyroclastic flows and clearing fires are *assumed* to burn like a forest fire. Range shown: 0.20–0.45.
-- **Decay**: dead wood decays at k = min(1, 10^(−1.4553 + 0.0014175·AET) / 12) per year (FORMIND, after Sato et al. 2007); 70 % of decayed carbon goes to the air, 30 % to the soil; soil pools release at 0.1 and 0.001 per year (assumed). AET ≈ yearly min(ERA5 reference ET, rain), range ±20 %.
-- **Drift**: a trajectory moved hour by hour by the ERA5 100 m wind at the site, assuming the same wind everywhere along the path (a first approximation; HYSPLIT would use the full wind field).
+Open it with `ncviz.load()`, `pd.read_sql(...)`, or DB Browser for SQLite.
 
 ## Known limits
 
-- **Not modelled**: peat carbon in B03/B04 (often larger than the trees), mangrove soil carbon dug up in B07, timber taken off site, slower decay of buried wood (B01, B08, B10, B11).
-- **ERA5 smooths cyclones**: use the storm track for Seroja's intensity, ERA5 for rain and background wind. The EONET track starts when the storm was named, after it passed Lembata.
-- **The 1 m canopy height map is from 2017–2020 imagery**: crowns describe the pre-event canopy for most cases.
-- **GEDI gaps**: no footprints before April 2019 (B02, B10 need ESA CCI Biomass before the event) or March 2023 – April 2024 (B04's fire falls inside).
-- **Event dates are approximate** for the ongoing conversion cases; Hansen loss year gives the clearing year per pixel.
-
-## Data you add by hand
-
-| What | Why | Where |
-|---|---|---|
-| `Tallo.csv` | 498,838 measured trees: trains the crown → stem models (RQ2) | [Zenodo 6637599](https://zenodo.org/records/6637599) → `backend/ml/data/` or `~/Downloads`, then `bash train-allometry.sh` |
-| ESA CCI Biomass (2017, 2018) | biomass before B02 and B10 | [CEDA archive](https://catalogue.ceda.ac.uk/), ESA Biomass CCI v5 |
-| NusaCarbon field plots, drone lidar crowns | validation of RQ2 and of the crown segmentation | NusaCarbon field team |
+- **Hansen loss in the event years is not all caused by the disaster**: ordinary clearing in the same years is counted too. The
+  "distance to the event / epicentre" features let the models learn how much is tied to the hazard.
+- **ESA CCI biomass has large per-pixel uncertainty** (its own SD is in `biomass_sd_mg_ha`); task 2 scores are against CCI, not field plots.
+- **Rare targets are hard**: where few cells lost forest (Semeru, Seroja), PR-AUC is low in absolute terms; compare it with the base rate.
+- **Not modelled**: peat carbon (B03, B04), mangrove soil carbon (B07), timber taken away, slower decay of buried wood.
+- **ERA5 smooths cyclones**; **GEDI** has no footprints before April 2019 or during March 2023 – April 2024.
 
 ## Citations
 
-ERA5: Hersbach et al. 2020 · USGS ComCat and ShakeMap (Worden et al. 2020) · NOAA NCEI hazards (doi:10.7289/V5TD9V7K, 10.7289/V5PN93H7, 10.7289/V5JW8BSH) · NASA EONET v3 · GEDI L4A: Dubayah et al. 2022 · Sentinel-1/2/5P (Copernicus) · Cloud Score+: Pasquarella et al. 2023 · Dynamic World: Brown et al. 2022 · Meta/WRI canopy height: Tolan et al. 2024 · Hansen et al. 2013 · RADD: Reiche et al. 2021 · NASA FIRMS (Giglio et al. 2016) · Dalponte & Coomes 2016 · Jucker et al. 2017, 2022 · FORMIND (Fischer et al. 2016; Sato et al. 2007) · Chave et al. 2014 · Huang et al. 2021 · IPCC 2006 Guidelines Vol. 4 · Utsu 1961 · Aki 1965.
+Hansen et al. 2013 (Science 342:850) · Santoro & Cartus, ESA Biomass CCI v5.01 · Copernicus DEM GLO-30 · ERA5 (Hersbach et al. 2020) ·
+USGS ComCat and ShakeMap (Worden et al. 2020) · NOAA NCEI hazards · NASA EONET · GEDI L4A (Dubayah et al. 2022) · Dynamic World
+(Brown et al. 2022) · Tolan et al. 2024 · FORMIND (Fischer et al. 2016; Sato et al. 2007) · IPCC 2006 Vol. 4 · Huang et al. 2021 ·
+scikit-learn (Pedregosa et al. 2011) · Roberts et al. 2017 (spatial cross-validation, Ecography 40:913).

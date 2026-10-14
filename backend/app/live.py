@@ -21,6 +21,7 @@ import threading
 import time
 import traceback
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
@@ -239,7 +240,7 @@ GVP_STATUS = {"new eruptive activity": 3, "new unrest": 2, "ongoing activity": 2
 
 
 def gvp(box) -> list[dict]:
-    txt = _get("https://volcano.si.edu/news/WeeklyVolcanoRSS.xml", kind="text", browser=True)
+    txt = _get("https://volcano.si.edu/news/WeeklyVolcanoRSS.xml", kind="text", browser=True, timeout=10)
     root = ET.fromstring(txt)
     ns = {"georss": "http://www.georss.org/georss"}
     out = []
@@ -354,6 +355,17 @@ PB_TYPES = {"flood": ("flood", "Flood reports"), "wind": ("storm", "Extreme wind
             "fire": ("fire", "Forest fire reports"), "haze": ("haze", "Haze reports"), "earthquake": ("earthquake", "Earthquake damage reports")}
 
 
+def _num(v) -> float:
+    """A report field as a number: lists (several answers) count by their largest value, or their length."""
+    if isinstance(v, (list, tuple)):
+        vals = [_num(x) for x in v]
+        return max([x for x in vals if x] or [float(len(v))])
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def petabencana(box) -> list[dict]:
     """PetaBencana.id (BNPB-supported crowd reports, last 7 days): floods, extreme wind, volcano, fire, haze.
     Reports of the same hazard within 25 km are merged into one event."""
@@ -378,7 +390,7 @@ def petabencana(box) -> list[dict]:
         g["n"] += 1
         g["t"] = max(g["t"] or "", p.get("created_at") or "")
         rd = p.get("report_data") or {}
-        g["deep"] = max(g["deep"], float(rd.get("flood_depth") or 0), 150 * float(rd.get("impact") or 0) / 2, 150 * float(rd.get("volcanicSigns") or 0) / 4)
+        g["deep"] = max(g["deep"], _num(rd.get("flood_depth")), 150 * _num(rd.get("impact")) / 2, 150 * _num(rd.get("volcanicSigns")) / 4)
     out = []
     for g in sorted(groups, key=lambda g: -g["n"])[:20]:
         typ, title = PB_TYPES[g["k"]]
@@ -420,18 +432,29 @@ def _cap_centroid(xml: str):
 
 def bmkg_nowcast(box) -> list[dict]:
     """BMKG early warnings for extreme weather (nowcast, 0-6 h): heavy rain, lightning and strong wind, per province (CAP)."""
-    root = ET.fromstring(_get("https://www.bmkg.go.id/alerts/nowcast/id/rss.xml", kind="text", browser=True, timeout=20))
+    root = ET.fromstring(_get("https://www.bmkg.go.id/alerts/nowcast/id/rss.xml", kind="text", browser=True, timeout=15))
+    items = list(root.iter("item"))[:25]
+
+    def cap_of(it):
+        link = (it.findtext("link") or "").strip()
+        if not link.startswith("http"):
+            return None
+        try:
+            return _get(link, kind="text", browser=True, timeout=8)
+        except Exception:  # noqa: BLE001
+            return None
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        caps = list(pool.map(cap_of, items))
     out = []
-    for it in list(root.iter("item"))[:25]:
+    for it, cap in zip(items, caps):
         title = (it.findtext("title") or "").strip()
         desc = _strip(it.findtext("description") or "")
         link = (it.findtext("link") or "").strip()
         low = (title + " " + desc).lower()
         prov = next((k for k in sorted(PROV_LL, key=len, reverse=True) if k in low), None)
         ll, sev_txt, expires, area = None, "", None, ""
-        if link.startswith("http"):
+        if cap:
             try:
-                cap = _get(link, kind="text", browser=True, timeout=12)
                 ll = _cap_centroid(cap)
                 sev_txt = (re.search(r"<(?:\w+:)?severity>(.*?)<", cap) or [None, ""])[1]
                 expires = (re.search(r"<(?:\w+:)?expires>(.*?)<", cap) or [None, None])[1]
@@ -468,24 +491,70 @@ def _firms(days: int):
     return ee.ImageCollection(D.FIRMS).filterDate(end.advance(-days, "day"), end).select("T21")
 
 
+_names: dict | None = None
+_name_queue: list = []
+_name_lock = threading.Lock()
+_name_thread: threading.Thread | None = None
+
+
+def _names_cache() -> dict:
+    global _names
+    if _names is None:
+        try:
+            _names = json.loads(_geo_cache_path.read_text()) if _geo_cache_path.exists() else {}
+        except (json.JSONDecodeError, OSError):
+            _names = {}
+    return _names
+
+
+def _near_province(lon: float, lat: float) -> str:
+    best = min(PROV_LL.items(), key=lambda kv: (kv[1][0] - lat) ** 2 + ((kv[1][1] - lon) * math.cos(math.radians(lat))) ** 2)
+    name = best[0].replace("dki ", "").title().replace("Sumatera", "Sumatra").replace("Jawa", "Java")
+    return f"near {name}"
+
+
+def _resolve_names() -> None:
+    """Background: look up queued place names at Nominatim's fair-use rate (1 request/second)."""
+    global _name_thread
+    done = 0
+    while True:
+        with _name_lock:
+            if not _name_queue:
+                _name_thread = None
+                break
+            key = _name_queue.pop(0)
+        lat, lon = (float(x) for x in key.split(","))
+        try:
+            j = _get(f"https://nominatim.openstreetmap.org/reverse?format=json&zoom=8&lat={lat}&lon={lon}&accept-language=en", timeout=8)
+            a = j.get("address", {})
+            name = ", ".join(x for x in (a.get("county") or a.get("city") or a.get("regency"), a.get("state")) if x) or j.get("display_name", "")[:60]
+        except Exception:  # noqa: BLE001
+            name = ""
+        if name:
+            _names_cache()[key] = name
+            done += 1
+            if done % 5 == 0 or not _name_queue:
+                try:
+                    _geo_cache_path.write_text(json.dumps(_names_cache()))
+                except OSError:
+                    pass
+        time.sleep(1.1)
+
+
 def _placename(lon: float, lat: float) -> str:
+    """Cached name, or the nearest province at once; the exact name is looked up in the background for the next refresh."""
+    global _name_thread
     key = f"{lat:.2f},{lon:.2f}"
-    try:
-        cache = json.loads(_geo_cache_path.read_text()) if _geo_cache_path.exists() else {}
-    except json.JSONDecodeError:
-        cache = {}
-    if key in cache:
-        return cache[key]
-    try:
-        j = _get(f"https://nominatim.openstreetmap.org/reverse?format=json&zoom=8&lat={lat}&lon={lon}&accept-language=en", timeout=10)
-        a = j.get("address", {})
-        name = ", ".join(x for x in (a.get("county") or a.get("city") or a.get("regency"), a.get("state")) if x) or j.get("display_name", "")[:60]
-        time.sleep(1.1)  # Nominatim fair use: 1 request / second
-    except Exception:  # noqa: BLE001
-        name = ""
-    cache[key] = name
-    _geo_cache_path.write_text(json.dumps(cache))
-    return name
+    hit = _names_cache().get(key)
+    if hit:
+        return hit
+    with _name_lock:
+        if key not in _name_queue:
+            _name_queue.append(key)
+        if _name_thread is None:
+            _name_thread = threading.Thread(target=_resolve_names, daemon=True)
+            _name_thread.start()
+    return _near_province(lon, lat)
 
 
 def fire_clusters(box) -> list[dict]:
@@ -498,9 +567,11 @@ def fire_clusters(box) -> list[dict]:
                                labelProperty="b", maxPixels=1e10, bestEffort=True, tileScale=8)
     vec = cnt.reduceRegions(vec, ee.Reducer.sum(), 1000).filter(ee.Filter.gte("sum", 3)).sort("sum", False).limit(12)
     vec = vec.map(lambda f: ee.Feature(f.geometry().centroid(100), {"n": f.get("sum")}))
-    feats = vec.getInfo().get("features", [])
-    latest = ee.Date(col.aggregate_max("system:time_start")).format("YYYY-MM-dd").getInfo()
-    r = {"latest": latest}
+    def run():
+        return ee.Dictionary({"f": vec, "latest": ee.Date(col.aggregate_max("system:time_start")).format("YYYY-MM-dd")}).getInfo()
+    res = _cached(("firms", tuple(box)), run, hours=0.5)
+    feats = (res.get("f") or {}).get("features", [])
+    r = {"latest": res.get("latest")}
     out = []
     for f in feats:
         lon, lat = f["geometry"]["coordinates"]
@@ -709,7 +780,28 @@ def detail_from_sums(p: dict, rain_window: dict | None = None) -> dict:
     }
 
 
+_enriched: dict = {}
+
+
 def enrich(events: list[dict]) -> None:
+    """Carbon, land cover and fires inside each event's impact zone. Results are kept 3 h per event, so a refresh only
+    sends the new events to Earth Engine."""
+    now = time.time()
+    todo = []
+    for e in events:
+        hit = _enriched.get((e["id"], e["radius_km"]))
+        if hit and now - hit[0] < 3 * 3600:
+            e.update(hit[1])
+        else:
+            todo.append(e)
+    if todo:
+        _enrich(todo)
+        for e in todo:
+            if "m" in e:
+                _enriched[(e["id"], e["radius_km"])] = (now, {k: e[k] for k in ("m", "co2e_t", "forest_ha", "fires_72h") if k in e})
+
+
+def _enrich(events: list[dict]) -> None:
     if not events:
         return
     fc = ee.FeatureCollection([ee.Feature(ee.Geometry.Point([e["lon"], e["lat"]]).buffer(e["radius_km"] * 1000, 200), {"i": i})
@@ -749,24 +841,34 @@ def enrich(events: list[dict]) -> None:
 
 
 def national(box, name: str = "world") -> dict:
-    region = ee.Geometry.Rectangle(box, None, False)
-    if name == "indonesia":                         # count fire hotspots inside Indonesia's border only
-        region = (ee.FeatureCollection("USDOS/LSIB_SIMPLE/2017").filter(ee.Filter.eq("country_na", "Indonesia"))
-                  .geometry().buffer(5000, 2000))
-    end = _now().date()
-    days = [end - timedelta(days=i) for i in range(7, -1, -1)]
-    col = ee.ImageCollection(D.FIRMS).select("T21")
-
-    def day_sum(d):
-        c = col.filterDate(d.isoformat(), (d + timedelta(days=1)).isoformat())
-        return ee.Dictionary({"date": d.isoformat(), "images": c.size(),
-                              "n": ee.Algorithms.If(c.size().gt(0), c.count().reduceRegion(
-                                  ee.Reducer.sum(), region, 1000, maxPixels=1e10, bestEffort=True, tileScale=4).get("T21"), 0)})
-    series = ee.List([day_sum(d) for d in days]).getInfo()
-    return {"fire_days": [{"date": s["date"], "hotspots": int(s["n"] or 0), "has_data": s["images"] > 0} for s in series]}
+    """Fire hotspots per day for the last 8 days. One 8-band reduction; Indonesia's border is painted as a raster
+    mask (5 km margin) instead of buffering the polygon, which was the slowest step of the whole feed."""
+    def run():
+        region = ee.Geometry.Rectangle(box, None, False)
+        end = _now().date()
+        days = [end - timedelta(days=i) for i in range(7, -1, -1)]
+        col = ee.ImageCollection(D.FIRMS).select("T21")
+        bands, sizes = [], []
+        for i, d in enumerate(days):
+            c = col.filterDate(d.isoformat(), (d + timedelta(days=1)).isoformat())
+            bands.append(ee.Image(ee.Algorithms.If(c.size().gt(0), c.count(), ee.Image.constant(0))).unmask(0).rename(f"d{i}"))
+            sizes.append(c.size())
+        stack = ee.Image.cat(bands)
+        if name == "indonesia":
+            idn = ee.FeatureCollection("USDOS/LSIB_SIMPLE/2017").filter(ee.Filter.eq("country_na", "Indonesia"))
+            stack = stack.updateMask(ee.Image(0).paint(idn, 1).focalMax(5000, "circle", "meters").selfMask())
+        r = ee.Dictionary({"sums": stack.reduceRegion(ee.Reducer.sum(), region, 1000, maxPixels=1e10, bestEffort=True, tileScale=4),
+                           "sizes": ee.List(sizes)}).getInfo()
+        return {"fire_days": [{"date": d.isoformat(), "hotspots": int((r["sums"] or {}).get(f"d{i}") or 0), "has_data": r["sizes"][i] > 0}
+                              for i, d in enumerate(days)]}
+    return _cached(("national", tuple(box), name), run, hours=1)
 
 
 def layers() -> dict:
+    return _cached(("layers",), _layers, hours=1)
+
+
+def _layers() -> dict:
     out = {}
     try:
         mu = ee.Image(GEDI_L4B).select("MU")
@@ -808,20 +910,49 @@ def _balanced(events: list[dict]) -> list[dict]:
     return taken[:MAX_EVENTS]
 
 
-def build(region: str) -> dict:
+EE_FEEDS = (fire_clusters, radd_clusters, drought_zones)
+WEB_BUDGET_S = 15          # web feeds that have not answered by then are skipped for this round
+EE_BUDGET_S = 170          # Earth Engine feeds (Vercel allows 300 s per request)
+
+
+def _timed(fn, box):
+    s = time.time()
+    got = fn(box)
+    return got, round(time.time() - s, 1)
+
+
+def build(region: str, quick: bool = False) -> dict:
+    """Every feed at once: the web feeds (seconds) and the Earth Engine feeds, national fire series and map layers
+    (cached, so a refresh only computes what changed) run in parallel; carbon per event follows."""
     box = REGIONS[region]
     t0 = time.time()
     sources, events = [], []
-    for name, fn, where in FEEDS:
-        if region not in where:
-            continue
-        s = time.time()
+    ee_ok = not quick           # quick: web feeds only, in seconds; Earth Engine follows with the full build
+    if ee_ok:
         try:
-            if fn in (fire_clusters, radd_clusters, drought_zones):
-                ee_client.require()
-            got = fn(box)
+            ee_client.require()
+        except Exception as e:  # noqa: BLE001
+            ee_ok = False
+            sources.append({"name": "Earth Engine", "ok": False, "count": 0, "error": str(e)[:300]})
+    pool = ThreadPoolExecutor(max_workers=16)
+    jobs = {}
+    for name, fn, where in FEEDS:
+        if region not in where or (fn in EE_FEEDS and not ee_ok):
+            continue
+        jobs[pool.submit(_timed, fn, box)] = (name, fn in EE_FEEDS)
+    f_nat = pool.submit(national, box, region) if ee_ok else None
+    f_lay = pool.submit(layers) if ee_ok else None
+    web = [f for f, (_, is_ee) in jobs.items() if not is_ee]
+    wait(web, timeout=WEB_BUDGET_S)
+    wait([f for f, (_, is_ee) in jobs.items() if is_ee] + [x for x in (f_nat, f_lay) if x], timeout=max(5, EE_BUDGET_S - (time.time() - t0)))
+    for f, (name, is_ee) in jobs.items():
+        if not f.done():
+            sources.append({"name": name, "ok": False, "count": 0, "error": f"no answer within {WEB_BUDGET_S if not is_ee else EE_BUDGET_S} s; skipped this round"})
+            continue
+        try:
+            got, secs = f.result()
             events += got
-            sources.append({"name": name, "ok": True, "count": len(got), "seconds": round(time.time() - s, 1)})
+            sources.append({"name": name, "ok": True, "count": len(got), "seconds": secs})
         except Exception as e:  # noqa: BLE001
             sources.append({"name": name, "ok": False, "count": 0, "error": str(e)[:200]})
     events = _dedupe(events)
@@ -832,18 +963,26 @@ def build(region: str) -> dict:
                         "note": "events outside Indonesian land and its 200 nm sea zone removed"})
     events = _balanced(events)
 
-    carbon_ok, nat, lay = True, {}, {}
-    try:
-        ee_client.require()
-        enrich(events)
-        nat = national(box, region)
-        lay = layers()
-    except Exception as e:  # noqa: BLE001
-        carbon_ok = False
-        sources.append({"name": "Earth Engine carbon", "ok": False, "count": 0, "error": str(e)[:300]})
-        traceback.print_exc()
-    else:
-        sources.append({"name": "Earth Engine carbon", "ok": True, "count": len(events)})
+    carbon_ok, nat, lay = ee_ok, {}, {}
+    if ee_ok:
+        try:
+            enrich(events)
+            sources.append({"name": "Earth Engine carbon", "ok": True, "count": len(events)})
+        except Exception as e:  # noqa: BLE001
+            carbon_ok = False
+            sources.append({"name": "Earth Engine carbon", "ok": False, "count": 0, "error": str(e)[:300]})
+            traceback.print_exc()
+        for fut, label in ((f_nat, "national"), (f_lay, "layers")):
+            try:
+                val = fut.result(timeout=1) if fut and fut.done() else {}
+            except Exception as e:  # noqa: BLE001
+                val = {}
+                sources.append({"name": f"Earth Engine {label}", "ok": False, "count": 0, "error": str(e)[:200]})
+            if label == "national":
+                nat = val
+            else:
+                lay = val
+    pool.shutdown(wait=False, cancel_futures=True)
 
     by_type: dict = {}
     for e in events:
@@ -854,7 +993,7 @@ def build(region: str) -> dict:
     last3 = [d["hotspots"] for d in fire_days[-4:] if d["has_data"]]
     return {
         "region": region, "bbox": box, "updated_at": _iso(_now()), "seconds": round(time.time() - t0, 1),
-        "simulated": False, "carbon_ok": carbon_ok,
+        "simulated": False, "carbon_ok": carbon_ok, "complete": not quick,
         "summary": {
             "events": len(events), "by_type": by_type,
             "co2e_exposed_t": sum(e.get("co2e_t", 0) for e in exposed),
@@ -871,40 +1010,76 @@ def build(region: str) -> dict:
     }
 
 
-def get(region: str = "indonesia", refresh: bool = False) -> dict:
+_building: dict = {}
+
+
+def _save(region: str, data: dict) -> None:
+    _cache[region] = (time.time(), data)
+    try:
+        (config.CACHE_DIR / f"live-{region}.json").write_text(json.dumps(data))
+    except OSError:
+        pass
+    if config.DATABASE_URL:
+        try:
+            from .db import kv_set
+            kv_set(f"live:{region}", data)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+
+
+def _full(region: str) -> dict:
+    """Build a fresh snapshot (one build at a time per region; callers that arrive meanwhile get the same result)."""
+    with _locks[region]:
+        hit = _cache.get(region)
+        if hit and time.time() - hit[0] < 60 and hit[1].get("complete"):
+            return hit[1]
+        data = build(region)
+        _save(region, data)
+        return data
+
+
+def _kick(region: str) -> None:
+    """Refresh in the background (always-on server only)."""
+    if config.SERVERLESS or (_building.get(region) and _building[region].is_alive()):
+        return
+    t = threading.Thread(target=lambda: (_full(region) if not _locks[region].locked() else None), daemon=True)
+    _building[region] = t
+    t.start()
+
+
+def get(region: str = "indonesia", refresh: bool = False, complete: bool = False) -> dict:
+    """Answers at once. A fresh snapshot (under 10 min) is returned as it is; otherwise the last snapshot comes back
+    immediately with "pending": true and a fresh one is built (in the background, or by the browser's follow-up
+    request with complete=1 on serverless hosting). refresh / complete wait for the fresh snapshot."""
     region = region if region in REGIONS else "indonesia"
     if config.SIMULATE_EE:
         from . import sim
         return sim.live(region)
     hit = _cache.get(region)
-    if hit and not refresh and time.time() - hit[0] < TTL_S:
+    fresh = hit and time.time() - hit[0] < TTL_S and hit[1].get("complete", True)
+    if fresh and not refresh:
         return hit[1]
-    if config.SERVERLESS and not refresh:   # no background refresh: share one snapshot through the database
-        from .db import kv_get
-        snap, age = kv_get(f"live:{region}")
+    if refresh or complete:
+        return _full(region)
+    if config.SERVERLESS:   # one shared snapshot through the database
+        try:
+            from .db import kv_get
+            snap, age = kv_get(f"live:{region}")
+        except Exception:  # noqa: BLE001
+            snap, age = None, None
         if snap and age is not None and age < SERVERLESS_TTL_S:
             _cache[region] = (time.time() - age, snap)
             return snap
-    if not hit and not refresh and not config.SERVERLESS:
-        stale = cached_or_none(region)
-        if stale:  # show the last snapshot at once, refresh in the background
-            _cache[region] = (time.time() - TTL_S + 60, stale)
-            threading.Thread(target=get, args=(region, True), daemon=True).start()
-            return stale | {"stale": True}
-    with _locks[region]:
-        hit = _cache.get(region)
-        if hit and not refresh and time.time() - hit[0] < TTL_S:
-            return hit[1]
-        data = build(region)
-        _cache[region] = (time.time(), data)
-        try:
-            (config.CACHE_DIR / f"live-{region}.json").write_text(json.dumps(data))
-        except OSError:
-            pass
-        if config.DATABASE_URL:
-            from .db import kv_set
-            kv_set(f"live:{region}", data)
-        return data
+        if snap:
+            return snap | {"stale": True, "pending": True}
+    snap = (hit[1] if hit else None) or cached_or_none(region)
+    if snap:
+        _kick(region)
+        return snap | {"stale": True, "pending": True}
+    quick = build(region, quick=True)      # first time ever: web feeds now (seconds), the rest follows
+    _cache[region] = (time.time() - TTL_S + 30, quick)
+    _kick(region)
+    return quick | {"pending": True}
 
 
 def warm_forever():

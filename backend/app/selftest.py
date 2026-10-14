@@ -1,6 +1,6 @@
 """Runs one real analysis end to end on Earth Engine and reports every step.
 
-    bash selftest.sh
+    make test
 
 Area: a 3 x 3 km block of lowland forest at Harapan Rainforest, Jambi.
 Writes outputs/selftest.json (each step, its time, and any error).

@@ -1,6 +1,6 @@
 """Move the app onto a cloud Postgres database.
 
-    bash cloud-db.sh "postgresql://postgres.xxxx:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
+    make cloud-db URL="postgresql://postgres.xxxx:PASSWORD@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
 
 1. tests the connection
 2. creates the tables
@@ -105,7 +105,7 @@ def main() -> int:
     line = f"DATABASE_URL={url}"
     body = re.sub(r"^DATABASE_URL=.*$", line, body, flags=re.M) if re.search(r"^DATABASE_URL=", body, re.M) else body.rstrip() + "\n" + line + "\n"
     env.write_text(body)
-    print(" ✓ .env updated. Restart the app (bash run.sh) and it will use the cloud database.")
+    print(" ✓ .env updated. Restart the app (make run) and it will use the cloud database.")
     print("   Sign in again: sessions are not copied.")
     return 0
 

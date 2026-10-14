@@ -8,7 +8,7 @@ load_dotenv(ROOT / ".env")
 
 EE_PROJECT = os.getenv("EE_PROJECT", "lyrical-respect-510101-d5")
 # Optional: path to a service-account JSON key. Empty = use your own login
-# (the one `./auth.sh` saves to ~/.config/earthengine/credentials).
+# (the one `make login` saves to ~/.config/earthengine/credentials).
 EE_SERVICE_ACCOUNT_KEY = os.getenv("EE_SERVICE_ACCOUNT_KEY", "").strip()
 
 BOX_KM_DEFAULT = float(os.getenv("BOX_KM", "40"))

@@ -24,7 +24,7 @@ Output    ml/models/allometry_metrics.json  every model, CV and test metrics
           ml/models/allometry_best.json     the best model the app can run without scikit-learn
                                             (log-log regression or the ANN, exported as plain numbers)
 
-    bash train-allometry.sh                 (downloads nothing; put Tallo.csv in backend/ml/data/ first)
+    make train-allometry                 (downloads nothing; put Tallo.csv in backend/ml/data/ first)
 """
 from __future__ import annotations
 
