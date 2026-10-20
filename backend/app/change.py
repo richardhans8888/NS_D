@@ -172,7 +172,7 @@ def run(geom: dict, event: dict | None = None, before: dict | None = None, after
     stack = ee.Image.cat([px_ha.rename("ha"), px_ha.multiply(mu).multiply(CO2_FACTOR).rename("co2"),
                           px_ha.multiply(se).multiply(CO2_FACTOR).rename("co2se"), cls])
     grouped = stack.reduceRegion(ee.Reducer.sum().repeat(3).group(3, "cls"), g, scale, maxPixels=1e12, bestEffort=True, tileScale=8)
-    green_ha = px_ha.updateMask(x["green_b"]).reduceRegion(ee.Reducer.sum(), g, max(scale, 20), maxPixels=1e12, bestEffort=True, tileScale=8)
+    green_ha = px_ha.rename("ha").updateMask(x["green_b"]).reduceRegion(ee.Reducer.sum(), g, max(scale, 20), maxPixels=1e12, bestEffort=True, tileScale=8)
     means = ee.Image.cat([x["d_ndvi"], x["dnbr"]]).updateMask(x["green_b"]).reduceRegion(
         ee.Reducer.mean(), g, max(scale, 20), maxPixels=1e12, bestEffort=True, tileScale=8)
 
@@ -185,7 +185,7 @@ def run(geom: dict, event: dict | None = None, before: dict | None = None, after
     min_ha = max(0.3, ha * 0.0005)
     vec = (vec.filter(ee.Filter.gte("ha", min_ha)).sort("co2", False).limit(160)
            .map(lambda f: f.setGeometry(f.geometry().simplify(vscale))))
-    payload = ee.Dictionary({"grouped": grouped.get("groups"), "green_ha": green_ha.get("ha"),
+    payload = ee.Dictionary({"grouped": grouped.get("groups"), "green_ha": green_ha.get("ha", 0),
                              "d_ndvi": means.get("d_ndvi"), "dnbr": means.get("dnbr"), "n": x["n"]})
 
     def info():

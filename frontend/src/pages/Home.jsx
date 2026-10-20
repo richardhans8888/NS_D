@@ -12,7 +12,8 @@ import ProjectCard from '../components/ProjectCard'
 import NewProjectModal from '../components/NewProjectModal'
 import LiveMap from './live/LiveMap'
 import EventConsole from './live/EventConsole'
-import AILiveModal, { AILiveButton } from '../components/ai/AILive'
+import TimeRange, { rangeLabel } from '../components/TimeRange'
+import CarbonTransition from '../components/CarbonTransition'
 import HazardGuide, { HazardNote } from '../components/HazardGuide'
 import CarbonFate, { useFootprint } from '../components/footprint/CarbonFate'
 
@@ -54,7 +55,9 @@ export default function Home() {
   const [projects, setProjects] = useState(null)
   const [showNew, setShowNew] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [ai, setAi] = useState(false)
+  const [range, setRange] = useState(null)      // null = live; else { start, end, label }
+  const [launch, setLaunch] = useState(null)    // the carbon hand-off to the analysis page
+  const mapRef = useRef(null)
   const [guide, setGuide] = useState(null)
   const [fitKey, setFitKey] = useState(0)
   const [, tick] = useState(0)
@@ -63,12 +66,27 @@ export default function Home() {
   const load = async (refresh = false) => {
     const me = ++seq.current
     setLoading(true)
-    try { await loadLive(region, { refresh, onData: setData, isCurrent: () => me === seq.current }) }
-    catch (e) { if (me === seq.current) toast('Live feed: ' + (e.hint || e.message), { error: true }) }
+    try {
+      if (range) {
+        const d = await get(`/api/live/history?region=${region}&start=${range.start}&end=${range.end}`)
+        if (me === seq.current) setData(d)
+      } else await loadLive(region, { refresh, onData: setData, isCurrent: () => me === seq.current })
+    }
+    catch (e) { if (me === seq.current) toast((range ? 'History: ' : 'Live feed: ') + (e.hint || e.message), { error: true }) }
     finally { if (me === seq.current) setLoading(false) }
   }
-  useEffect(() => { setSel(null); setData(null); load() }, [region])
-  useEffect(() => { const t = setInterval(() => load(), 5 * 60000); const u = setInterval(() => tick((x) => x + 1), 30000); return () => { clearInterval(t); clearInterval(u) } }, [region])
+  useEffect(() => { setSel(null); setData(null); load() }, [region, range?.start, range?.end])
+  useEffect(() => {
+    const t = range ? null : setInterval(() => load(), 5 * 60000)        // a past window does not change: no polling
+    const u = setInterval(() => tick((x) => x + 1), 30000)
+    return () => { clearInterval(t); clearInterval(u) }
+  }, [region, range?.start, range?.end])
+  // the rail's Live button and the logo, clicked while already here: back to the whole of Indonesia
+  useEffect(() => {
+    const h = () => { setSel(null); setFitKey((k) => k + 1); document.querySelector('.main')?.scrollTo({ top: 0, behavior: 'smooth' }) }
+    window.addEventListener('nc:home', h)
+    return () => window.removeEventListener('nc:home', h)
+  }, [])
   useEffect(() => { get('/api/projects').then(setProjects).catch(() => {}) }, [])
   useEffect(() => {
     const f = () => get(`/api/weather?region=${region}`).then(setWx).catch(() => setWx(null))
@@ -88,14 +106,28 @@ export default function Home() {
 
   const analyse = async (e) => {
     setBusy(true)
-    try { const p = await post('/api/projects/from-event', e); nav(`/analyze/${p.id}`) }
-    catch (err) { toast(err.message, { error: true }); setBusy(false) }
+    // carbon hand-off: the map dives into the event while the carbon gathers there, then the analysis page opens
+    const m = mapRef.current
+    let pt = null
+    try {
+      const top = (document.querySelector('.main')?.scrollTop || 0) < 80
+      if (m && top) {
+        const p = m.project([e.lon, e.lat]), r = m.getContainer().getBoundingClientRect()
+        if (p.x >= 0 && p.y >= 0 && p.x <= r.width && p.y <= r.height) pt = { x: r.left + p.x, y: r.top + p.y }
+        m.easeTo({ center: [e.lon, e.lat], zoom: Math.min(13, m.getZoom() + 2.4), duration: 1500, padding: 0 })
+      }
+    } catch { /* no map: animate from the centre */ }
+    const anim = new Promise((res) => setLaunch({ ...(pt || {}), color: HAZARD[e.type]?.color || '#3ee0a1', done: res }))
+    try {
+      const [p] = await Promise.all([post('/api/projects/from-event', e), anim])
+      nav(`/analyze/${p.id}`, { state: { intro: { color: HAZARD[e.type]?.color || '#3ee0a1' } } })
+    } catch (err) { setLaunch(null); toast(err.message, { error: true }); setBusy(false) }
   }
 
   return (
     <div className="live">
       <section className={'live-hero' + (ev ? ' ev-on' : '')}>
-        <LiveMap events={events} selected={sel} onSelect={setSel} bbox={data?.bbox} layers={data?.layers} show={show} wx={wx} region={region} fitKey={fitKey} footprint={fp.data} fpHidden={fpHidden} padLeft={ev ? 90 : 520} />
+        <LiveMap onMap={(m) => { mapRef.current = m }} events={events} selected={sel} onSelect={setSel} bbox={data?.bbox} layers={data?.layers} show={show} wx={wx} region={region} fitKey={fitKey} footprint={fp.data} fpHidden={fpHidden} padLeft={ev ? 90 : 520} />
         {wx && (show.wind || show.rain) && (
           <div className="wx-legend">
             {show.wind && <><i /> Wind 10 m · avg {wx.mean_wind_ms} m/s</>}
@@ -107,9 +139,9 @@ export default function Home() {
 
         <header className="live-top">
           <Seg value={region} onChange={(v) => { if (v === region) { setSel(null); setFitKey((k) => k + 1) } else setRegion(v) }} options={[{ value: 'indonesia', label: 'Indonesia' }, { value: 'world', label: 'World' }]} />
-          <span className="live-pill"><i className={loading ? 'busy' : ''} />{loading && !data ? 'Connecting to live feeds…' : data?.pending ? <>Live · {data.updated_at ? `updated ${since(data.updated_at)} · ` : ''}refreshing…</> : <>Live · updated {since(data?.updated_at)}</>}</span>
-          <button className="icon-btn glass-btn" onClick={() => load(true)} title="Refresh now" disabled={loading}><RefreshCw size={15} className={loading ? 'spinning' : ''} /></button>
-          <AILiveButton onClick={() => setAi(true)} busy={loading} />
+          <span className={'live-pill' + (range ? ' hist' : '')}><i className={loading ? 'busy' : ''} />{range ? (loading ? `Loading ${rangeLabel(range)}… this can take a minute` : <>History · {rangeLabel(range)} · {s?.events ?? 0} events</>) : loading && !data ? 'Connecting to live feeds…' : data?.pending ? <>Live · {data.updated_at ? `updated ${since(data.updated_at)} · ` : ''}refreshing…</> : <>Live · updated {since(data?.updated_at)}</>}</span>
+          <button className="icon-btn glass-btn" onClick={() => load(true)} title={range ? 'Reload this window' : 'Refresh now'} disabled={loading}><RefreshCw size={15} className={loading ? 'spinning' : ''} /></button>
+          <TimeRange value={range} onChange={(r) => { setRange(r); setFitKey((k) => k + 1) }} />
           <button className="hz-btn" onClick={() => setGuide(ev?.type || 'storm')}><HazardIcon type="storm" size={14} color="currentColor" /> Hazard guide</button>
         </header>
         <button className="btn btn-primary live-new" onClick={() => setShowNew(true)}><Plus size={16} /> New project</button>
@@ -118,24 +150,24 @@ export default function Home() {
           <div className="live-now">
             <div className="live-date"><Clock /></div>
             {!data ? (
-              <div className="live-loading"><Spinner /> Collecting live reports from BMKG, MAGMA, PetaBencana, USGS, GDACS, NASA, RADD and CHIRPS, then measuring carbon in each zone with Earth Engine…</div>
+              <div className="live-loading"><Spinner /> {range ? `Collecting every disaster from ${rangeLabel(range)} from the USGS, GDACS and NASA archives, NASA FIRMS, RADD, CHIRPS and the NusaCarbon archive, then measuring carbon in each zone…` : 'Collecting live reports from BMKG, MAGMA, PetaBencana, USGS, GDACS, NASA, RADD and CHIRPS, then measuring carbon in each zone with Earth Engine…'}</div>
             ) : (
               <>
                 {data.carbon_ok === false
-                  ? <div className="live-big"><span className="num">—</span><span className="unit" style={{ fontSize: 16, maxWidth: 260 }}>carbon measurement unavailable right now (Earth Engine)</span></div>
+                  ? <div className="live-na"><b>Carbon not measured</b><span>Earth Engine is not reachable right now, so the carbon in each zone could not be measured. The events below are still live.</span></div>
                   : <div className="live-big"><span className="num">{big.v}</span><span className="unit">{big.u}</span></div>}
-                <div className="live-cap">carbon stock inside {s.events} active disaster zone{s.events === 1 ? '' : 's'} {region === 'indonesia' ? 'across Indonesia' : 'worldwide'}</div>
+                <div className="live-cap">carbon stock inside {s.events} {range ? '' : 'active '}disaster zone{s.events === 1 ? '' : 's'} {region === 'indonesia' ? 'across Indonesia' : 'worldwide'}{range ? `, ${rangeLabel(range)}` : ''}</div>
                 {s.most_exposed && <button className="live-most" onClick={() => setSel(s.most_exposed.id)}>Most exposed: <b>{s.most_exposed.title}</b>{s.most_exposed.place ? `, ${s.most_exposed.place}` : ''} · {co2s(s.most_exposed.co2e_t)} within {s.most_exposed.radius_km} km <ChevronRight size={13} /></button>}
               </>
             )}
           </div>
           {s && (
             <div className="live-details">
-              <h6>Live details</h6>
-              <div><span>Active events</span><b className="num">{s.events}</b></div>
+              <h6>{range ? rangeLabel(range) : 'Live details'}</h6>
+              <div><span>{range ? 'Events' : 'Active events'}</span><b className="num">{s.events}</b></div>
               <div><span>Volcanoes reporting activity</span><b className="num">{s.volcanoes}</b></div>
-              <div><span>Earthquakes M5+, 7 days</span><b className="num">{s.quakes_m5}</b></div>
-              <div><span>Fire hotspots, 72 h</span><b className="num">{s.hotspots_72h != null ? num(s.hotspots_72h) : '—'}</b></div>
+              <div><span>Earthquakes M5+{range ? '' : ', 7 days'}</span><b className="num">{s.quakes_m5}</b></div>
+              <div><span>Fire hotspots{range ? ', whole window' : ', 72 h'}</span><b className="num">{s.hotspots_72h != null ? num(s.hotspots_72h) : '—'}</b></div>
               <div><span>Forest inside zones</span><b className="num">{num(s.forest_exposed_ha)} ha</b></div>
             </div>
           )}
@@ -158,7 +190,7 @@ export default function Home() {
                 <div><span>Biomass</span><b className="num">{ev.m?.agbd_mg_ha ?? '—'}</b><small>Mg/ha</small></div>
                 <div><span>Trees</span><b className="num">{ev.forest_ha != null ? num(ev.forest_ha) : '—'}</b><small>ha</small></div>
                 <div><span>Soil C</span><b className="num">{ev.m?.soc_t_ha ?? '—'}</b><small>t/ha</small></div>
-                <div><span>Fire px</span><b className="num">{ev.fires_72h ?? '—'}</b><small>72 h</small></div>
+                <div><span>Fire px</span><b className="num">{ev.fires_72h ?? '—'}</b><small>{range ? 'window' : '72 h'}</small></div>
                 <div><span>Radius</span><b className="num">{ev.radius_km}</b><small>km</small></div>
               </div>
               <CarbonFate fp={fp.data} loading={fp.loading} error={fp.error} type={ev.type} hidden={fpHidden} onToggle={toggleFp} />
@@ -172,7 +204,19 @@ export default function Home() {
             </div>
           ) : (
             <div className="fire-week">
-              <h6>Fire hotspots · last 8 days</h6>
+              <h6>Fire hotspots · {range ? rangeLabel(range) : 'last 8 days'}{days.length > 8 && <span className="fw-total"> · {num(days.reduce((a, d) => a + d.hotspots, 0))} total</span>}</h6>
+              {days.length > 8 ? (
+                <>
+                  <div className="fw-dense">
+                    {days.map((d) => (
+                      <span key={d.date} className="fw-dbar" title={`${d.bin === 'week' ? `${d.date} – ${d.end}` : d.date}: ${d.has_data ? num(d.hotspots) + ' hotspots' : 'not processed yet'}`}>
+                        <i style={{ height: `${Math.max(2, (100 * d.hotspots) / maxDay)}%` }} />
+                      </span>
+                    ))}
+                  </div>
+                  <div className="fw-axis"><span>{new Date(days[0].date + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span><span>{days[0].bin === 'week' ? 'per week' : 'per day'}</span><span>{new Date(days[days.length - 1].date + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span></div>
+                </>
+              ) : (
               <div className="fw-row">
                 {days.map((d) => (
                   <div key={d.date} className="fw-col">
@@ -185,6 +229,7 @@ export default function Home() {
                 ))}
                 {!days.length && <div className="faint" style={{ fontSize: 12 }}>{data ? 'Hotspot series unavailable' : 'Loading…'}</div>}
               </div>
+              )}
               <p className="faint" style={{ fontSize: 11, margin: '10px 0 0' }}>NASA FIRMS detections over {region === 'indonesia' ? 'Indonesia' : 'the region'}. "…" means the day is not processed yet.</p>
             </div>
           )}
@@ -233,7 +278,7 @@ export default function Home() {
         <p className="faint" style={{ fontSize: 12, marginTop: 30 }}>© {new Date().getFullYear()} NusaCarbon Private Technologies · {system?.simulated ? 'simulated feed' : 'live feed'}</p>
       </section>
       {showNew && <NewProjectModal onClose={() => setShowNew(false)} />}
-      {ai && <AILiveModal onClose={() => setAi(false)} />}
+      {launch && <CarbonTransition mode="launch" x={launch.x} y={launch.y} color={launch.color} onDone={launch.done} />}
       {guide && <HazardGuide initial={guide} counts={s?.by_type || {}} onClose={() => setGuide(null)} />}
     </div>
   )

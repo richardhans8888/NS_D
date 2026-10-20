@@ -84,7 +84,7 @@ export function regionFor(geometry, map) {
   return c[0] >= ID_BOX[0] && c[0] <= ID_BOX[2] && c[1] >= ID_BOX[1] && c[1] <= ID_BOX[3] ? 'indonesia' : 'world'
 }
 
-export default function DisasterPanel({ map, feed, region, setRegion, geometry, drawing, onClose, onGuide, onStatus, onUseZone }) {
+export default function DisasterPanel({ map, feed, region, setRegion, geometry, drawing, frame = true, onClose, onGuide, onStatus, onUseZone }) {
   const { data, loading, err, reload } = feed
   const [type, setType] = useState('all')
   const [sel, setSel] = useState(null)
@@ -157,6 +157,7 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
   useEffect(() => {
     if (!map || !data || framed.current) return
     framed.current = true
+    if (!frame) return            // the panel came back open with a project: keep the map on the project area
     const pad = { left: 470, right: 420, top: 90, bottom: 60 }
     if (a) {
       const pts = events.filter((e) => e.dist <= 400).sort((x, y) => x.dist - y.dist).slice(0, 6).map((e) => [e.lon, e.lat])

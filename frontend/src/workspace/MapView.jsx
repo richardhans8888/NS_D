@@ -27,7 +27,7 @@ export function bbox(geometry) {
 }
 
 export default function MapView({ geometry, patches, activeClass, selectedPatch, drawing, onDrawDone, onDrawCancel,
-  onPatchClick, eeLayers, fitKey, onReady, padLeft = 440, scanning = false, reveal = 0, unitTypes = null,
+  onPatchClick, eeLayers, fitKey, fitBoost = 0, onReady, padLeft = 440, scanning = false, reveal = 0, unitTypes = null,
   changes = null, changeReveal = 0, changeOn = true, selectedChange = null, onChangeClick, imageOverlays = null }) {
   const [box, setBox] = useState(null)       // screen-space box of the area being scanned
   const [beam, setBeam] = useState(null)     // 0..1 position of the reveal sweep
@@ -238,7 +238,13 @@ export default function MapView({ geometry, patches, activeClass, selectedPatch,
   // fit
   useEffect(() => {
     if (!fitKey || !geometry) return
-    whenReady((m) => m.fitBounds(bbox(geometry), { padding: { top: 80, bottom: 60, left: padLeft + 40, right: 60 }, duration: 900, maxZoom: 16 }))
+    whenReady((m) => {
+      const opts = { padding: { top: 80, bottom: 60, left: padLeft + 40, right: 60 }, maxZoom: 16 }
+      // an area opened from a disaster: frame it, then go a little closer so the event itself fills the view
+      const cam = fitBoost ? m.cameraForBounds(bbox(geometry), opts) : null
+      if (cam) m.easeTo({ center: cam.center, zoom: Math.min(16, cam.zoom + fitBoost), duration: 1300, essential: true })
+      else m.fitBounds(bbox(geometry), { ...opts, duration: 900 })
+    })
   }, [fitKey])
 
   // Earth Engine raster layers

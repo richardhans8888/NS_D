@@ -46,7 +46,7 @@ class FitControl {
   onRemove() { this.el.remove() }
 }
 
-export default function LiveMap({ events, selected, onSelect, bbox, layers, show, wx, region = 'indonesia', fitKey = 0, padLeft = 520, padBottom = 260, footprint = null, fpHidden }) {
+export default function LiveMap({ onMap, events, selected, onSelect, bbox, layers, show, wx, region = 'indonesia', fitKey = 0, padLeft = 520, padBottom = 260, footprint = null, fpHidden }) {
   const el = useRef(null)
   const map = useRef(null)
   const markers = useRef({})
@@ -54,6 +54,7 @@ export default function LiveMap({ events, selected, onSelect, bbox, layers, show
   const idnRef = useRef(null)
   const [mapObj, setMapObj] = useState(null)
   const fitRef = useRef(() => {})
+  const homeZoom = useRef(null)
 
   useEffect(() => {
     const m = new maplibregl.Map({ container: el.current, style: STYLE, center: [118, -2.5], zoom: 4, attributionControl: { compact: true }, dragRotate: false })
@@ -81,6 +82,7 @@ export default function LiveMap({ events, selected, onSelect, bbox, layers, show
       ready.current = true
       m.fire('nc-ready')
       setMapObj(m)
+      onMap?.(m)
     }
     m.once('style.load', init)
     m.once('load', init)
@@ -102,7 +104,9 @@ export default function LiveMap({ events, selected, onSelect, bbox, layers, show
     const pad = region === 'indonesia'
       ? { left: Math.min(70, w * 0.05), right: Math.min(70, w * 0.05), top: Math.min(290, h * 0.3), bottom: Math.min(padBottom + 10, h * 0.3) }
       : { left: Math.min(padLeft, w * 0.34), right: Math.min(410, w * 0.26), top: Math.min(330, h * 0.36), bottom: padBottom }
-    m.fitBounds(b, { padding: pad, duration: animate ? 1200 : 0 })
+    m.stop()                                   // cancel any zoom or fly still running, so the reset always lands
+    m.fitBounds(b, { padding: pad, duration: animate ? 1200 : 0, essential: true })
+    if (region === 'indonesia') m.once('moveend', () => { homeZoom.current = m.getZoom() })
   })
   fitRef.current = () => fit(true)
   useEffect(() => { fit(true) }, [region, bbox?.join(','), fitKey])
@@ -110,6 +114,24 @@ export default function LiveMap({ events, selected, onSelect, bbox, layers, show
     const vis = region === 'indonesia' ? 'visible' : 'none'
     for (const id of ['idn-mask', 'idn-glow', 'idn-line']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', vis)
   }), [region, mapObj])
+
+  // Indonesia view: zoomed well out, or panned away from Indonesia, the disaster circles step aside
+  useEffect(() => {
+    const m = mapObj
+    if (!m) return
+    const check = () => {
+      let far = false
+      if (region === 'indonesia') {
+        const b = m.getBounds()
+        const away = b.getEast() < IDN_BOUNDS[0][0] || b.getWest() > IDN_BOUNDS[1][0] || b.getNorth() < IDN_BOUNDS[0][1] || b.getSouth() > IDN_BOUNDS[1][1]
+        far = away || m.getZoom() < (homeZoom.current ?? 4.4) - 1.1
+      }
+      el.current?.classList.toggle('mk-off', far)
+    }
+    check()
+    m.on('zoom', check); m.on('moveend', check)
+    return () => { m.off('zoom', check); m.off('moveend', check) }
+  }, [region, mapObj])
 
   // markers
   useEffect(() => {

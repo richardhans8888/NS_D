@@ -22,7 +22,8 @@ import { bbox as geomBox } from './MapView'
 import StatusTab from './StatusTab'
 import DisasterPanel, { DisasterButton, useDisasters, regionFor, circle } from './Disasters'
 import HazardGuide from '../components/HazardGuide'
-import AILiveModal, { AILiveButton } from '../components/ai/AILive'
+import AILiveModal from '../components/ai/AILive'
+import CarbonTransition from '../components/CarbonTransition'
 import CarbonFlow from './CarbonFlow'
 import { drawFlow, clearFlow, fitFlow } from '../components/flow/flowLayers'
 
@@ -83,6 +84,9 @@ export default function Workspace() {
   const flowFitted = useRef(null)
   const cnnInfoRef = useRef(null)
   useEffect(() => { get('/api/cnn').then((s) => { cnnInfoRef.current = s; setCnnInfo(s) }).catch(() => {}) }, [])
+  // arriving from the live map: the carbon hand-off finishes here (only then; re-analysing on this page is instant)
+  const [intro, setIntro] = useState(() => loc.state?.intro || null)
+  useEffect(() => { if (loc.state?.intro) nav(loc.pathname, { replace: true, state: null }) }, [])
   const [dz, setDz] = useState(() => { try { return localStorage.getItem('nc-dz') === '1' } catch { return false } })
   const [dzRegion, setDzRegion] = useState('indonesia')
   const feed = useDisasters(dzRegion)
@@ -305,7 +309,8 @@ export default function Workspace() {
   }
 
   useEffect(() => { if (geometry) setDzRegion(regionFor(geometry)) }, [geometry])
-  const toggleDz = (v) => { setDz(v); try { localStorage.setItem('nc-dz', v ? '1' : '0') } catch { /* private mode */ } }
+  const [dzFrame, setDzFrame] = useState(false)   // frame the map on the events only when the user opens the panel
+  const toggleDz = (v) => { setDz(v); setDzFrame(v); try { localStorage.setItem('nc-dz', v ? '1' : '0') } catch { /* private mode */ } }
   const dzNear = (() => {
     if (!geometry || !feed.data) return null
     const pts = (geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates).flatMap((p) => p[0])
@@ -336,7 +341,6 @@ export default function Workspace() {
             options={[{ value: 'analysis', label: 'Analysis' }, { value: 'projects', label: 'Projects' }, { value: 'report', label: 'Report', disabled: !hasResults }]} />
         </div>
         <div className="right">
-          <AILiveButton onClick={() => setAi(job?.status === 'running' ? 'run' : 'pipeline')} busy={job?.status === 'running' || detecting} />
           <button className="btn btn-ghost btn-sm btn-square" onClick={() => setShowSave(true)}><Save size={14} /> Save project</button>
         </div>
       </div>
@@ -344,7 +348,7 @@ export default function Workspace() {
       <div className="ws-body">
         <MapView geometry={geometry} patches={detection?.patches} activeClass={activeClass} selectedPatch={selectedPatch}
           drawing={drawing} onDrawDone={onDrawDone} onDrawCancel={() => setDrawing(false)} onPatchClick={pickPatch}
-          eeLayers={layers} fitKey={fitKey} onReady={(m) => { mapRef.current = m; setMapObj(m) }}
+          eeLayers={layers} fitKey={fitKey} fitBoost={project?.settings?.event ? 0.8 : 0} onReady={(m) => { mapRef.current = m; setMapObj(m) }}
           scanning={detecting} reveal={reveal} unitTypes={unitTypes}
           changes={change?.patches} changeReveal={changeReveal} changeOn={changeOn} selectedChange={selChange} onChangeClick={focusChange}
           imageOverlays={cnnOn ? cnn?.overlays : null} />
@@ -389,7 +393,7 @@ export default function Workspace() {
           <input ref={fileRef} type="file" accept={LAND_ACCEPT} hidden onChange={onUpload} />
         </div>
 
-        {dz && <DisasterPanel map={mapObj} feed={feed} region={dzRegion} setRegion={setDzRegion} geometry={geometry} drawing={drawing}
+        {dz && <DisasterPanel map={mapObj} feed={feed} region={dzRegion} setRegion={setDzRegion} geometry={geometry} drawing={drawing} frame={dzFrame || !geometry}
           onClose={() => toggleDz(false)} onGuide={setGuide} onUseZone={useZone} onStatus={geometry ? () => setTab('status') : null} />}
 
         {drawing && <div className="draw-hint">{mapRef.current && mapRef.current.getZoom() < 9 ? 'Search or zoom to your site first, then click to add points' : 'Click to add points · click the first point or double-click to finish · Esc to cancel'}</div>}
@@ -427,6 +431,7 @@ export default function Workspace() {
         {job && <Progress job={job} onClose={() => setJob(null)} onAI={() => setAi('run')} />}
       </div>
       {guide && <HazardGuide initial={guide} counts={feed.data?.summary?.by_type || {}} onClose={() => setGuide(null)} />}
+      {intro && <CarbonTransition mode="arrive" color={intro.color} onDone={() => setIntro(null)} />}
       {ai && <AILiveModal initial={ai} onClose={() => setAi(null)} job={job} run={run?.stale ? null : run} detection={detection} types={shownTypes} cnn={cnn} />}
       {showSave && <SaveModal project={project} run={run} settings={settings} name={name} geometry={geometry} onSave={saveProject} onClose={() => setShowSave(false)} />}
     </div>

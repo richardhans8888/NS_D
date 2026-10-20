@@ -47,7 +47,7 @@ function Rail() {
         const style = { left: xs[i], top: cy + ys[i] - BTN / 2 }
         return it.href
           ? <a key={it.label} href={it.href} target="_blank" rel="noreferrer" className="rail-btn" style={style} data-label={it.label} aria-label={it.label}><Ic size={19} /></a>
-          : <NavLink key={it.label} to={it.to} end={it.end} className={({ isActive }) => 'rail-btn' + (isActive && !(it.to === '/analyze' && loc.pathname.startsWith('/analyze/mining')) ? ' active' : '')} style={style} data-label={it.label} aria-label={it.label}><Ic size={19} /></NavLink>
+          : <NavLink key={it.label} to={it.to} end={it.end} onClick={() => it.to === '/' && loc.pathname === '/' && window.dispatchEvent(new Event('nc:home'))} className={({ isActive }) => 'rail-btn' + (isActive && !(it.to === '/analyze' && loc.pathname.startsWith('/analyze/mining')) ? ' active' : '')} style={style} data-label={it.label} aria-label={it.label}><Ic size={19} /></NavLink>
       })}
     </nav>
   )
@@ -91,7 +91,7 @@ export default function AppShell() {
     <>
       {system?.simulated && <div className="sim-banner">Simulated data · development mode. Numbers are generated, not measured. Do not show to clients.</div>}
       <div className="shell" style={{ height: system?.simulated ? 'calc(100% - 28px)' : '100%' }}>
-        <Link to="/" className={'brand-fixed' + (ws ? ' in-ws' : '')}><Brand size={22} /></Link>
+        <Link to="/" onClick={() => loc.pathname === '/' && window.dispatchEvent(new Event('nc:home'))} className={'brand-fixed' + (ws ? ' in-ws' : '')}><Brand size={22} /></Link>
         <Rail />
         {!ws && <UserMenu />}
         <main className={'main' + (full ? ' full' : '') + (ws ? ' in-ws' : '')}><Outlet /></main>

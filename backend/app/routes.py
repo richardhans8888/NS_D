@@ -514,6 +514,17 @@ def stress_cases(u: User = Depends(current_user)):
 
 # ------------------------------------------------------------------ live disasters
 
+@router.get("/live/history")
+def live_history(start: str, end: str, region: str = "indonesia", u: User = Depends(current_user)):
+    """Disasters in any window of up to one year (the calendar on the home page)."""
+    from . import history
+    try:
+        s, e = date.fromisoformat(start), date.fromisoformat(end)
+        return history.get(region, s, e)
+    except ValueError as err:
+        raise HTTPException(400, str(err) or "Dates must be YYYY-MM-DD")
+
+
 @router.get("/live")
 def live_feed(region: str = "indonesia", refresh: bool = False, complete: bool = False, u: User = Depends(current_user)):
     """Answers at once with the latest snapshot; "pending": true means a fresh one is being built.

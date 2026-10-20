@@ -983,6 +983,11 @@ def build(region: str, quick: bool = False) -> dict:
             else:
                 lay = val
     pool.shutdown(wait=False, cancel_futures=True)
+    try:                                            # keep every event, so the calendar can show it later
+        from . import history
+        history.archive(events)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
 
     by_type: dict = {}
     for e in events:
