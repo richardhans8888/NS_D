@@ -21,7 +21,7 @@ PALSAR_YEARLY = "JAXA/ALOS/PALSAR/YEARLY/SAR_EPOCH"
 WORLDCOVER = "ESA/WorldCover/v200"
 FIRMS = "FIRMS"
 CHIRPS = "UCSB-CHG/CHIRPS/DAILY"
-DEM = "COPERNICUS/DEM/GLO30"
+DEM = "COPERNICUS/DEM/GLO30_2024_1"   # replaces the deprecated GLO30; same bands (DEM, EDM, FLM, HEM, WBM)
 
 HANSEN_CANDIDATES = [                                   # newest first; the first one that exists is used
     "UMD/hansen/global_forest_change_2025_v1_13",
