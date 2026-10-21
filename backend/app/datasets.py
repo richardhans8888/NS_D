@@ -23,7 +23,8 @@ FIRMS = "FIRMS"
 CHIRPS = "UCSB-CHG/CHIRPS/DAILY"
 DEM = "COPERNICUS/DEM/GLO30"
 
-HANSEN_CANDIDATES = [
+HANSEN_CANDIDATES = [                                   # newest first; the first one that exists is used
+    "UMD/hansen/global_forest_change_2025_v1_13",
     "UMD/hansen/global_forest_change_2024_v1_12",
     "UMD/hansen/global_forest_change_2023_v1_11",
 ]
