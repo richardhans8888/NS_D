@@ -69,6 +69,9 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     u = db.get(User, s.user_id)
     if not u:
         raise HTTPException(401, "Account not found")
+    # Hand the database connection back now. Without this, every request kept its connection until it finished,
+    # so a few slow Earth Engine requests (live feed, history, detection) used up the whole pool and the app froze.
+    db.commit()   # expire_on_commit=False: `u` stays loaded
     return u
 
 

@@ -25,9 +25,16 @@ def make_engine(url: str):
     url = normalise_url(url)
     if url.startswith("sqlite"):
         return create_engine(url, connect_args={"check_same_thread": False})
+    # connect_timeout: fail in 10 s with a clear error instead of hanging when the database is full or unreachable.
+    # Supabase transaction pooler (port 6543) shares a few server connections between many clients, but it cannot
+    # keep prepared statements, so psycopg must not create them there.
+    args = {"connect_timeout": 10}
+    if ":6543/" in url:
+        args["prepare_threshold"] = None
     if config.SERVERLESS:   # many short-lived instances: keep few connections each
-        return create_engine(url, pool_pre_ping=True, pool_size=1, max_overflow=2, pool_recycle=300)
-    return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_recycle=1800)
+        return create_engine(url, pool_pre_ping=True, pool_size=1, max_overflow=2, pool_recycle=300, connect_args=args)
+    return create_engine(url, pool_pre_ping=True, pool_size=3, max_overflow=5, pool_timeout=20, pool_recycle=1800,
+                         connect_args=args)
 
 
 engine = make_engine(config.DATABASE_URL)
