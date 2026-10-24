@@ -1,4 +1,5 @@
 import maplibregl from 'maplibre-gl'
+import { raiseFire } from '../footprint/fpLayers'
 
 /* Draws the carbon-flow prediction (POST /api/carbonflow) on the analysis map.
    view 'hours': where the released CO2 is at the chosen hour (density cells, parcels, plume-centre track, cities underneath).
@@ -23,16 +24,16 @@ function ensure(map) {
   for (const s of ['cells', 'pts', 'track', 'trackdone', 'src', 'rose', 'link']) map.addSource(P + s, { type: 'geojson', data: EMPTY })
   map.addLayer({ id: P + 'rose-f', type: 'fill', source: P + 'rose', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'op'] } })
   map.addLayer({ id: P + 'rose-l', type: 'line', source: P + 'rose', paint: { 'line-color': '#cbbcff', 'line-width': 1, 'line-opacity': 0.8 } })
-  map.addLayer({ id: P + 'cells-f', type: 'fill', source: P + 'cells', paint: {
-    'fill-color': ['interpolate', ['linear'], ['get', 'r'], 0, '#ffd166', 0.2, '#ffa23a', 0.4, '#ff6b35', 0.65, '#e8304f', 0.85, '#c2187a', 1, '#8e0f8f'],
-    'fill-opacity': ['interpolate', ['linear'], ['get', 'r'], 0, 0.32, 0.15, 0.5, 1, 0.82] } })
-  map.addLayer({ id: P + 'cells-l', type: 'line', source: P + 'cells', paint: { 'line-color': '#ffd9b0', 'line-width': 0.4, 'line-opacity': 0.25 } })
+  map.addLayer({ id: P + 'cells-f', type: 'fill', source: P + 'cells', maxzoom: 10, paint: {
+    'fill-color': ['interpolate', ['linear'], ['get', 'r'], 0, '#ddd3ff', 0.2, '#b9a6ff', 0.4, '#9478ff', 0.65, '#7352f2', 0.85, '#5733cc', 1, '#3d1e96'],
+    'fill-opacity': ['interpolate', ['linear'], ['get', 'r'], 0.05, 0.1, 0.2, 0.28, 1, 0.62] }, filter: ['>=', ['get', 'r'], 0.05] })
+  map.addLayer({ id: P + 'cells-l', type: 'line', source: P + 'cells', maxzoom: 10, filter: ['>=', ['get', 'r'], 0.05], paint: { 'line-color': '#d9ccff', 'line-width': 0.4, 'line-opacity': 0.15 } })
   map.addLayer({ id: P + 'link', type: 'line', source: P + 'link', paint: { 'line-color': '#ffd9b0', 'line-width': 1, 'line-opacity': 0.35, 'line-dasharray': [1, 2] } })
   map.addLayer({ id: P + 'track', type: 'line', source: P + 'track', paint: { 'line-color': '#ffffff', 'line-width': 1.4, 'line-opacity': 0.35, 'line-dasharray': [2, 2] } })
   map.addLayer({ id: P + 'trackdone-halo', type: 'line', source: P + 'trackdone', paint: { 'line-color': '#000', 'line-width': 6, 'line-opacity': 0.35, 'line-blur': 2 } })
-  map.addLayer({ id: P + 'trackdone', type: 'line', source: P + 'trackdone', paint: { 'line-color': '#ffe2b8', 'line-width': 3 } })
-  map.addLayer({ id: P + 'pts', type: 'circle', source: P + 'pts', paint: {
-    'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 1.6, 9, 3], 'circle-color': ['case', ['==', ['get', 'lv'], 1], '#ff7a59', '#ffd27a'],
+  map.addLayer({ id: P + 'trackdone', type: 'line', source: P + 'trackdone', paint: { 'line-color': '#e4dcff', 'line-width': 3 } })
+  map.addLayer({ id: P + 'pts', type: 'circle', source: P + 'pts', maxzoom: 10, paint: {
+    'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 1.6, 9, 3], 'circle-color': ['case', ['==', ['get', 'lv'], 1], '#a58bff', '#e4dcff'],
     'circle-opacity': 0.85, 'circle-stroke-width': 0 } })
   map.addLayer({ id: P + 'src-glow', type: 'circle', source: P + 'src', paint: { 'circle-radius': ['*', ['get', 'r'], 1.8], 'circle-color': ['get', 'color'], 'circle-opacity': 0.25, 'circle-blur': 0.8 } })
   map.addLayer({ id: P + 'src', type: 'circle', source: P + 'src', paint: {
@@ -59,6 +60,7 @@ function mark(map, at, html, cls, anchor = 'left', offset = [8, 0]) {
 export function drawFlow(map, flow, { hourIndex = 4, view = 'hours' } = {}) {
   if (!map || !map.getStyle() || !flow?.ok) { clearFlow(map); return }
   ensure(map)
+  raiseFire(map)
   marks.forEach((m) => m.remove()); marks = []
   const tr = flow.transport
   const set = (s, d) => map.getSource(P + s)?.setData(d)

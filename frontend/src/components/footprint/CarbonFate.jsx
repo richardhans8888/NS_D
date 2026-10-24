@@ -48,7 +48,7 @@ function Swatch({ L }) {
 }
 
 /* The panel: layer legend (toggle each), drift sentence, carbon split and zone table. */
-export default function CarbonFate({ fp, loading, error, type, hidden, onToggle }) {
+export default function CarbonFate({ fp, loading, error, type, hidden, onToggle, plumeElsewhere }) {
   if (loading) return <div className="fp-box fp-loading"><Spinner /> {LOADING[type] || 'Mapping the event footprint…'}</div>
   if (error) return <div className="fp-box fp-err"><AlertTriangle size={14} /> Footprint unavailable: {error}</div>
   if (!fp) return null
@@ -69,9 +69,12 @@ export default function CarbonFate({ fp, loading, error, type, hidden, onToggle 
           </button>
         ))}
       </div>
-      {fp.drift && <div className="fp-drift"><Navigation size={14} style={{ transform: `rotate(${(fp.wind?.toward_deg ?? 0) - 45}deg)` }} /><span>{fp.drift}</span></div>}
+      {plumeElsewhere && hidden?.has('plume') && fp.layers.some((L) => L.id === 'plume') && (
+        <div className="fp-drift alt"><Navigation size={14} /><span>The smoke path on the map is your analysis's carbon flow, carried by the wind from when the fire started. Turn on <b>Smoke drift</b> above to see where today's wind blows instead.</span></div>
+      )}
+      {fp.drift && !(plumeElsewhere && hidden?.has('plume')) && <div className="fp-drift"><Navigation size={14} style={{ transform: `rotate(${(fp.wind?.toward_deg ?? 0) - 45}deg)` }} /><span>{fp.drift}</span></div>}
 
-      <h6 style={{ marginTop: 14 }}>Where the carbon goes</h6>
+      <h6 style={{ marginTop: 14 }}>Where the carbon goes <span className="h6-sub">· whole event zone, not only your area</span></h6>
       {parts.length > 0 ? (
         <div className="fp-bars">{parts.map((p) => (
           <div key={p.k}><span>{p.label}<small>{p.sub}</small></span><i><b style={{ width: `${(100 * p.v) / max}%`, background: p.c }} /></i><em className="num">{co2(p.v)} CO₂e</em></div>

@@ -264,10 +264,16 @@ def _fire(ev: dict, out: dict) -> None:
         return dnbr, classes, {"after": f"{_iso(post0)} – {_iso(post1)}", "before": f"{_iso(pre0)} – {_iso(pre1)}"}
 
     def co():
-        img = ee.ImageCollection(S5P_CO).select("CO_column_number_density").filterDate(_iso(_now() - timedelta(days=3)), _iso(_now() + timedelta(days=1))).mean()
-        vis = {"min": 0.03, "max": 0.08, "palette": ["#3a1f0f", "#a0522d", "#ff8c42", "#ffd166"]}
-        out["layers"].append({"id": "co", "label": "Smoke: carbon monoxide seen by Sentinel-5P, last 3 days (travels with the CO₂)", "kind": "raster",
-                              "tiles": _tile(img.updateMask(img.gte(0.035)), vis), "opacity": 0.55, "legend": {**vis, "unit": "mol/m²"}})
+        # Background CO over the tropics is ~0.03-0.04 mol/m², so a fixed threshold paints the whole region orange
+        # (with stripes where the orbits do not overlap). Show only CO clearly above the regional median, within 250 km.
+        roi = ee.Geometry.Point([lon, lat]).buffer(250_000)
+        img = ee.ImageCollection(S5P_CO).select("CO_column_number_density") \
+            .filterDate(_iso(_now() - timedelta(days=3)), _iso(_now() + timedelta(days=1))).mean().clip(roi)
+        med = img.reduceRegion(ee.Reducer.median(), roi, 7000, bestEffort=True).get("CO_column_number_density").getInfo() or 0.035
+        lo = float(med) * 1.2
+        vis = {"min": lo, "max": max(float(med) * 2.0, lo + 0.01), "palette": ["#ffd166", "#ff8c42", "#d9480f", "#7c2d12"]}
+        out["layers"].append({"id": "co", "label": "Smoke: carbon monoxide above the regional background, Sentinel-5P, last 3 days", "kind": "raster",
+                              "tiles": _tile(img.updateMask(img.gte(lo)), vis), "opacity": 0.5, "legend": {**vis, "unit": "mol/m²"}})
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         fb, fs, fc_, fv = pool.submit(burning), pool.submit(scar), pool.submit(co), pool.submit(viirs)

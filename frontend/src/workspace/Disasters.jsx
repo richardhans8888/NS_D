@@ -84,7 +84,7 @@ export function regionFor(geometry, map) {
   return c[0] >= ID_BOX[0] && c[0] <= ID_BOX[2] && c[1] >= ID_BOX[1] && c[1] <= ID_BOX[3] ? 'indonesia' : 'world'
 }
 
-export default function DisasterPanel({ map, feed, region, setRegion, geometry, drawing, frame = true, onClose, onGuide, onStatus, onUseZone }) {
+export default function DisasterPanel({ map, feed, region, setRegion, geometry, drawing, frame = true, plumeElsewhere = false, onClose, onGuide, onStatus, onUseZone }) {
   const { data, loading, err, reload } = feed
   const [type, setType] = useState('all')
   const [sel, setSel] = useState(null)
@@ -100,7 +100,11 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
   const counts = useMemo(() => events.reduce((o, e) => ({ ...o, [e.type]: (o[e.type] || 0) + 1 }), {}), [events])
   const selEv = events.find((e) => e.id === sel)
   const fp = useFootprint(selEv)
-  const [fpHidden, setFpHidden] = useState(() => new Set())
+  // The Sentinel-5P smoke layer covers the whole region, so it starts hidden. When the analysis already draws the carbon's
+  // path (wind from the event time), the panel's straight 'next 24 h' cone is hidden too, so only one plume is on the map.
+  const defaultHidden = () => new Set(['co', ...(plumeElsewhere ? ['plume'] : [])])
+  const [fpHidden, setFpHidden] = useState(defaultHidden)
+  useEffect(() => { setFpHidden(defaultHidden()) }, [sel, plumeElsewhere])
   const toggleFp = (id) => setFpHidden((h) => { const n = new Set(h); n.has(id) ? n.delete(id) : n.add(id); return n })
   useEffect(() => {
     if (!map) return
@@ -247,7 +251,7 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
                     <div><span>Fire pixels 72 h</span><b>{e.fires_72h ?? '—'}</b></div>
                   </div>
                   {e.magnitude && <div className="dz-mag"><Severity n={e.severity} /> <span className="tag">{e.magnitude}</span></div>}
-                  <CarbonFate fp={fp.data} loading={fp.loading} error={fp.error} type={e.type} hidden={fpHidden} onToggle={toggleFp} />
+                  <CarbonFate fp={fp.data} loading={fp.loading} error={fp.error} type={e.type} hidden={fpHidden} onToggle={toggleFp} plumeElsewhere={plumeElsewhere} />
                   {e.detail && <p className="dz-detail">{e.detail}</p>}
                   {info && (
                     <div className="dz-why">

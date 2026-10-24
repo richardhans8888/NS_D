@@ -36,6 +36,14 @@ export function drawFootprint(map, fp, hidden = new Set()) {
     if (L.kind === 'fill') {
       map.addLayer({ id: sid + '-f', type: 'fill', source: sid, paint: { 'fill-color': L.color, 'fill-opacity': L.opacity ?? 0.5 } })
       map.addLayer({ id: sid + '-l', type: 'line', source: sid, paint: { 'line-color': L.color, 'line-width': 1.2, 'line-opacity': 0.95 } })
+      if (L.id === 'fire-now' || L.id === 'fire-recent') {
+        // 1 km fire pixels vanish when zoomed out: a dot at each patch keeps them visible at any zoom
+        const pts = (L.data.features || []).map((f) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: centre(f.geometry) } })).filter((f) => f.geometry.coordinates)
+        map.addSource(sid + '-pts', { type: 'geojson', data: { type: 'FeatureCollection', features: pts } })
+        map.addLayer({ id: sid + '-p', type: 'circle', source: sid + '-pts', maxzoom: 11, paint: {
+          'circle-color': L.color, 'circle-opacity': 0.95, 'circle-stroke-color': '#fff', 'circle-stroke-width': L.id === 'fire-now' ? 1.2 : 0.6,
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, L.id === 'fire-now' ? 4.5 : 3, 10, L.id === 'fire-now' ? 3 : 2] } })
+      }
       if (L.glow) {
         map.addLayer({ id: sid + '-g', type: 'line', source: sid, paint: { 'line-color': L.color, 'line-width': 9, 'line-blur': 7, 'line-opacity': 0.6 } }, sid + '-f')
         glow.push(sid + '-g')
@@ -74,6 +82,7 @@ export function drawFootprint(map, fp, hidden = new Set()) {
       map.addLayer({ id: sid + '-h', type: 'fill', source: sid, filter: ['==', ['get', 'kind'], 'arrow'], paint: { 'fill-color': L.color, 'fill-opacity': 0.55 } })
     }
   }
+  raiseFire(map)
   // travel-time marks on the plume
   if (!hidden.has('plume')) {
     for (const m of fp.marks || []) {
@@ -94,8 +103,30 @@ export function drawFootprint(map, fp, hidden = new Set()) {
   }
 }
 
+function centre(g) {
+  const ring = g?.type === 'Polygon' ? g.coordinates[0] : g?.type === 'MultiPolygon' ? g.coordinates[0][0] : g?.type === 'Point' ? [g.coordinates] : null
+  if (!ring?.length) return null
+  return [ring.reduce((a, p) => a + p[0], 0) / ring.length, ring.reduce((a, p) => a + p[1], 0) / ring.length]
+}
+
+/* Keep the fire pixels above every other overlay (the carbon-flow cells are drawn later). */
+export function raiseFire(map) {
+  if (!map?.getStyle()) return
+  for (const l of map.getStyle().layers || []) if (l.id.startsWith(PFX + 'fire-') && !l.id.startsWith(PFX + 'fire-scar')) map.moveLayer(l.id)
+}
+
+/* Fire events zoom to the fire itself (burning, burned and scar pixels), not to the whole 24 h smoke cone. */
+function fireBounds(fp) {
+  let b = null
+  const walk = (c) => { if (typeof c[0] === 'number') b = b ? [Math.min(b[0], c[0]), Math.min(b[1], c[1]), Math.max(b[2], c[0]), Math.max(b[3], c[1])] : [c[0], c[1], c[0], c[1]]; else c.forEach(walk) }
+  for (const L of fp?.layers || []) if (L.id.startsWith('fire-') && L.data) for (const f of L.data.features || []) walk(f.geometry.coordinates)
+  if (!b) return null
+  const pad = 0.04                                   // ~4 km around the outermost fire pixel
+  return [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad]
+}
+
 export function fitFootprint(map, fp, padding) {
-  const b = fp?.bounds
+  const b = fireBounds(fp) || fp?.bounds
   if (!map || !b) return
   map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding, duration: 1200, maxZoom: 12.5, essential: true })
 }

@@ -394,6 +394,7 @@ export default function Workspace() {
         </div>
 
         {dz && <DisasterPanel map={mapObj} feed={feed} region={dzRegion} setRegion={setDzRegion} geometry={geometry} drawing={drawing} frame={dzFrame || !geometry}
+          plumeElsewhere={!!(flow?.ok && flow.transport && flowOn && flowView === 'hours')}
           onClose={() => toggleDz(false)} onGuide={setGuide} onUseZone={useZone} onStatus={geometry ? () => setTab('status') : null} />}
 
         {drawing && <div className="draw-hint">{mapRef.current && mapRef.current.getZoom() < 9 ? 'Search or zoom to your site first, then click to add points' : 'Click to add points · click the first point or double-click to finish · Esc to cancel'}</div>}
