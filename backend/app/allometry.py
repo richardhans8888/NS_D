@@ -31,8 +31,7 @@ import math
 import random
 from pathlib import Path
 
-CARBON_FRACTION = 0.47
-CO2_PER_C = 44 / 12
+from .constants import CARBON_FRACTION, CO2_PER_C, ROOT_SHOOT, DEFAULT_AET_MM, TREE_D_SCALE_CM, COMBUSTION  # noqa: F401  (one set for the system)
 
 # ------------------------------------------------------------------ published coefficients
 
@@ -58,7 +57,6 @@ FORMIND = {
     "sigma": 0.7,                           # stem share of above-ground biomass
 }
 
-ROOT_SHOOT = 0.25            # Huang et al. 2021 ESSD 13:4263, global weighted mean root:shoot of forests (+-0.10)
 
 # Plant functional types. Wood densities are approximate group means for Southeast Asia; replace with the
 # Global Wood Density Database (Zanne et al. 2009) value once a crown's genus is known.
@@ -259,6 +257,31 @@ def fire_death_probability(d_cm: float, severity: float, tolerance: int = 3) -> 
     return max(0.0, min(1.0, p))
 
 
+def fire_mortality_biomass(severity: float, tolerance: int = 3, rho: float = 0.57, d_scale_cm: float = TREE_D_SCALE_CM) -> float:
+    """Share of a stand's above-ground BIOMASS killed by a fire of the given severity.
+
+    The FORMIND curve gives P(die) per tree, and big trees survive better. Most carbon sits in big trees, so the share
+    of carbon killed is lower than P(die) of an average tree. Integrated over stems >= 10 cm with the reverse-J
+    distribution n(D) ~ exp(-(D - 10) / d_scale), each weighted by its Chave 2014 biomass (H from FORMIND H-D)."""
+    num = den = 0.0
+    for i in range(400):
+        d = 10.0 + i * 0.5                       # 10 - 210 cm
+        w = math.exp(-(d - 10.0) / d_scale_cm) * agb_chave(d, h_formind(d), rho)
+        num += w * fire_death_probability(d, severity, tolerance)
+        den += w
+    return num / den if den else 0.0
+
+
+def aet_budyko(rain_mm: float, et0_mm: float, omega: float = 2.6) -> float:
+    """Annual actual evapotranspiration from rainfall and reference ET with Fu's Budyko curve (Fu 1981; Zhang et al.
+    2004, WRR 40:W02502, omega = 2.6): AET / P = 1 + E0/P - (1 + (E0/P)^omega)^(1/omega). Always below both rainfall
+    and reference ET, unlike min(P, E0), which overstated AET (and so the decay rate) at wet sites."""
+    if rain_mm <= 0 or et0_mm <= 0:
+        return DEFAULT_AET_MM
+    x = et0_mm / rain_mm
+    return rain_mm * (1 + x - (1 + x ** omega) ** (1 / omega))
+
+
 def deadwood_k(aet_mm: float) -> float:
     """Annual dead-wood decomposition rate (FORMIND, after Sato et al. 2007)."""
     return min(1.0, 10 ** (-1.4553 + 0.0014175 * aet_mm) / 12)
@@ -269,7 +292,7 @@ def deadwood_k(aet_mm: float) -> float:
 SOIL_K = {"fast": 0.1, "slow": 0.001}
 
 
-def emission_curve(dead_c_kg: float, aet_mm: float = 1200.0, burned_c_kg: float = 0.0, years: int = 30, steps: int = 12) -> dict:
+def emission_curve(dead_c_kg: float, aet_mm: float = DEFAULT_AET_MM, burned_c_kg: float = 0.0, years: int = 30, steps: int = 12) -> dict:
     """Carbon reaching the atmosphere over time from trees killed now (FORMIND 4-pool carbon cycle).
 
     burned_c_kg goes to the air at t = 0 (combustion); dead_c_kg enters the dead-wood pool and decays.
@@ -294,8 +317,24 @@ def emission_curve(dead_c_kg: float, aet_mm: float = 1200.0, burned_c_kg: float 
             "note": "Dead-wood rate from FORMIND (Sato et al. 2007); soil turnover assumed (fast ~10 yr, slow ~1,000 yr)."}
 
 
+def air_within(dead_t: float, burned_t: float = 0.0, aet_mm: float = DEFAULT_AET_MM, years: int = 30, steps: int = 12) -> float:
+    """Tonnes reaching the air within `years`: everything burned, plus dead wood decaying (70 % to air, 30 % to soil
+    pools that release later). Same pools as emission_curve, in any unit (t CO2e in, t CO2e out)."""
+    k, dt = deadwood_k(aet_mm), 1 / steps
+    dead, fast, slow, air = dead_t, 0.0, 0.0, burned_t
+    for _ in range(years * steps):
+        dec = k * dead * dt
+        dead -= dec
+        air += 0.7 * dec
+        fast += 0.985 * 0.3 * dec
+        slow += 0.015 * 0.3 * dec
+        rf, rs = SOIL_K["fast"] * fast * dt, SOIL_K["slow"] * slow * dt
+        fast -= rf; slow -= rs; air += rf + rs
+    return air
+
+
 def disaster_fate(tree_info: dict, kind: str, dnbr: float | None = None, tolerance: int = 3,
-                  combustion: float = 0.32, aet_mm: float = 1200.0) -> dict:
+                  combustion: float = COMBUSTION, aet_mm: float = DEFAULT_AET_MM) -> dict:
     """What happens to one tree's carbon in a given disaster."""
     d, agb, c = tree_info["stem_diameter_cm"], tree_info["agb_kg"], tree_info["carbon_kg"]
     if kind in ("ash", "haze", "cloud", "tidal"):
@@ -320,7 +359,7 @@ def reference() -> dict:
     return {
         "functional_types": {k: {"label": v["label"], "rho": v["rho"], "cl0": v["cl0"]} for k, v in FUNCTIONAL_TYPES.items()},
         "jucker_d": JUCKER_D, "jucker_agb": JUCKER_AGB, "chave": CHAVE, "formind": FORMIND, "root_shoot": ROOT_SHOOT,
-        "monte_carlo": MC, "soil_k": SOIL_K,
+        "monte_carlo": MC, "soil_k": SOIL_K, "default_aet_mm": DEFAULT_AET_MM, "combustion": COMBUSTION, "carbon_fraction": CARBON_FRACTION,
         "ml": {k: v for k, v in (ml_model() or {}).items() if k in ("name", "kind", "metrics", "trained_on", "n_train", "n_test")} or None,
         "equations": [
             {"step": "Crown diameter", "eq": "CD = 2 √(CA / π)", "src": "crown area from the segmented 1 m canopy height map"},

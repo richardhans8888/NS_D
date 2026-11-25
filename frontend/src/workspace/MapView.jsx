@@ -27,7 +27,7 @@ export function bbox(geometry) {
 }
 
 export default function MapView({ geometry, patches, activeClass, selectedPatch, drawing, onDrawDone, onDrawCancel,
-  onPatchClick, eeLayers, fitKey, fitBoost = 0, onReady, padLeft = 440, scanning = false, reveal = 0, unitTypes = null,
+  onPatchClick, eeLayers, fitKey, fitBoost = 0, onReady, padLeft = 440, padRight = 60, scanning = false, reveal = 0, unitTypes = null,
   changes = null, changeReveal = 0, changeOn = true, selectedChange = null, onChangeClick, imageOverlays = null }) {
   const [box, setBox] = useState(null)       // screen-space box of the area being scanned
   const [beam, setBeam] = useState(null)     // 0..1 position of the reveal sweep
@@ -235,17 +235,21 @@ export default function MapView({ geometry, patches, activeClass, selectedPatch,
     return () => { cancelled = true; clearTimeout(wait); cancelAnimationFrame(raf); if (phase.current === 'change') { phase.current = null; setF(null); setChgMode(false); whenReady((m) => { m.setFilter('change-fill', null); m.setFilter('change-line', null); m.setFilter('change-halo', null); m.setFilter('change-glow', ['boolean', false]) }) } }
   }, [changeReveal])
 
-  // fit
-  useEffect(() => {
-    if (!fitKey || !geometry) return
+  // fit: frame the project area between the side panels. Re-run with a new fitKey ('My area' button).
+  const fitArea = useRef(null)
+  fitArea.current = (boost = fitBoost) => {
+    if (!geometry) return
     whenReady((m) => {
-      const opts = { padding: { top: 80, bottom: 60, left: padLeft + 40, right: 60 }, maxZoom: 16 }
+      const W = m.getContainer().clientWidth
+      // keep the whole area clear of the side panels (the disaster panel on the right is ~440 px), but never squeeze the view shut
+      const opts = { padding: { top: 80, bottom: 60, left: Math.min(padLeft + 40, W * 0.36), right: Math.min(padRight, W * 0.3) }, maxZoom: 16 }
       // an area opened from a disaster: frame it, then go a little closer so the event itself fills the view
-      const cam = fitBoost ? m.cameraForBounds(bbox(geometry), opts) : null
-      if (cam) m.easeTo({ center: cam.center, zoom: Math.min(16, cam.zoom + fitBoost), duration: 1300, essential: true })
-      else m.fitBounds(bbox(geometry), { ...opts, duration: 900 })
+      const cam = boost ? m.cameraForBounds(bbox(geometry), opts) : null
+      if (cam) m.easeTo({ center: cam.center, zoom: Math.min(16, cam.zoom + boost), bearing: 0, pitch: 0, duration: 1300, essential: true })
+      else m.fitBounds(bbox(geometry), { ...opts, bearing: 0, pitch: 0, duration: 900 })
     })
-  }, [fitKey])
+  }
+  useEffect(() => { if (fitKey) fitArea.current() }, [fitKey])
 
   // Earth Engine raster layers
   useEffect(() => whenReady((m) => {

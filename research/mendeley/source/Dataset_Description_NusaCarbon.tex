@@ -1,0 +1,171 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.9cm]{geometry}
+\usepackage{mathptmx}
+\usepackage{booktabs,tabularx,array}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=2pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.08}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+% Mendeley Data DOI of the dataset (e.g. 10.17632/abcd1234ef.1). Leave empty until it is reserved.
+\def\datadoi{10.17632/yvdj48v58j.1}
+\newcommand{\sect}[1]{\par\medskip{\large\bfseries #1}\par\smallskip}
+
+\begin{document}
+
+{\LARGE\bfseries Dataset description}\par\smallskip
+{\Large Bitemporal Sentinel-1/2, forest-loss and forest-carbon cells for 16 disaster and clearing sites in Indonesia}\par\medskip
+
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}lL@{}}
+Authors & Richard Hans, Evelyn Jane Sutjiadi, Riki Awal Syahputra, Kenny Tang, Yenny Chen, Jude Joseph Lamug Martinez \\
+Affiliation & Computer Science Department, Bina Nusantara University, Jakarta, Indonesia \\
+Repository & Mendeley Data, version 1, 2026\ifx\datadoi\empty\else. DOI: \href{https://doi.org/\datadoi}{https://doi.org/\datadoi}\fi \\
+Licence & CC BY 4.0 (\url{https://creativecommons.org/licenses/by/4.0/}) \\
+Size & 55 files, 223 MB unpacked (one zip of 70 MB); CSV, CSV.GZ, JSON, Python and Jupyter files \\
+Related article & R. Hans et al., ``Mechanism-Stratified Detection and Quantification of Disaster-Induced Forest Carbon Loss in Indonesia Using Bitemporal Sentinel-1 SAR and Sentinel-2 Multispectral Observations,'' 2026 \\
+\end{tabularx}
+
+\sect{1. What the dataset is}
+The dataset describes \textbf{268,217 forest cells of 500\,m} around \textbf{16 Indonesian sites}: 11 natural disasters and 5 sites where people cleared forest. The disasters are grouped by how they remove carbon (the \emph{carbon group}). For every cell it gives:
+\begin{itemize}
+\item satellite measurements \textbf{before and after} the event (Sentinel-2 optical indices and Sentinel-1 radar);
+\item whether the forest was \textbf{lost} in the event years (Hansen Global Forest Change);
+\item terrain, distance to water and to earlier clearing, and above-ground \textbf{biomass} (ESA CCI);
+\item the \textbf{carbon stock} and the \textbf{carbon lost}, in tonnes of carbon.
+\end{itemize}
+It also contains independent event footprints, the predictions of the machine-learning models, all result tables of the related article, supplementary tables S1--S6, weather and hazard records, and the code that reproduces every number of the article (204 automatic checks). Everything in it was produced from public data (Section~5).
+
+\sect{2. The 16 sites}
+\small
+\begin{tabularx}{\textwidth}{@{}lLlrrr@{}}
+\toprule
+ID & Site & Carbon group & Event date & Cells & Lost cells \\
+\midrule
+B01 & Semeru pyroclastic flow, East Java & Burn & 2021-12-04 & 20,527 & 202 \\
+B03 & Peat fire, Ogan Komering Ilir, South Sumatra & Burn & 2019-09-20 & 22,566 & 5,044 \\
+B04 & Peat fire, Pulang Pisau, Central Kalimantan & Burn & 2023-10-05 & 21,937 & 2,754 \\
+B02 & Sunda Strait tsunami & Break & 2018-12-22 & 8,193 & 1,146 \\
+B10 & Palu earthquake landslides, Central Sulawesi & Break & 2018-09-28 & 19,396 & 2,428 \\
+B11 & Cianjur earthquake landslides, West Java & Break & 2022-11-21 & 24,307 & 676 \\
+B12 & Cyclone Seroja windthrow, Lembata & Break & 2021-04-04 & 6,121 & 145 \\
+G15 & Sintang flood, West Kalimantan & Drown \& dry & 2021-10-25 & 24,236 & 4,833 \\
+G16 & South Kalimantan flood (Barito) & Drown \& dry & 2021-01-14 & 24,361 & 2,184 \\
+G13 & Ruang eruption ash fall, North Sulawesi$^{*}$ & Hidden & 2024-04-16 & 525 & 81 \\
+G14 & Lewotobi Laki-laki eruption ash fall, Flores & Hidden & 2024-11-03 & 7,513 & 77 \\
+B05 & Oil palm conversion, Riau & Human clearing & 2020--2024 & 15,900 & 8,672 \\
+B06 & Oil palm conversion, Central Kalimantan & Human clearing & 2020--2024 & 21,124 & 4,794 \\
+B07 & Mangrove to aquaculture, Demak & Human clearing & 2020--2024 & 12,106 & 555 \\
+B08 & Nickel mining, Morowali, Sulawesi & Human clearing & 2020--2024 & 15,938 & 3,604 \\
+B09 & Forest conversion, Merauke, Papua & Human clearing & 2020--2024 & 23,467 & 538 \\
+\midrule
+ & Total & & & 268,217 & 37,733 \\
+\bottomrule
+\end{tabularx}
+\normalsize
+$^{*}$G13 is stored as \emph{Hidden}; the related article moves it to \emph{Burn} because real loss was found there. \emph{Lost} = at least 5\% of the cell's standing forest was lost in the event years.
+
+\textbf{Carbon groups.} \emph{Burn}: heat kills trees and part of the wood burns. \emph{Break}: trees are snapped, flattened, buried or washed away. \emph{Drown \& dry}: trees stand in water or drought for weeks and some die later. \emph{Hidden}: ash, haze or cloud change the image but not the trees. \emph{Human clearing}: people clear the forest (used as a reference, not a disaster).
+
+\newpage
+\sect{3. What is inside (folders and files)}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{4.6cm}L@{}}
+\toprule
+Folder & Files & Contents \\
+\midrule
+\texttt{01\_sites/} & \texttt{sites.csv}, \texttt{carbon\_groups.csv} & One row per site: date, before/after windows, box corners, footprint rule, cell counts; the five carbon groups \\
+\texttt{02\_cells/} & 16 files \texttt{cells\_<ID>\_<site>.csv} (0.4--18 MB each) & \textbf{The main data.} One row per 500\,m cell, 60 columns (Section~4) \\
+\texttt{03\_event\_footprints/} & \texttt{cell\_footprints.csv} & For every cell: MODIS burned flag, Sentinel-1 water and VV during the event, inside/outside the event footprint, the footprint rule, and the row order used in the article \\
+\texttt{04\_model\_outputs/} & \texttt{cell\_predictions.csv.gz} & For every cell: cross-validation fold, out-of-fold and leave-one-site-out XGBoost loss probabilities, thresholds, and six carbon estimates \\
+\texttt{05\_results/} & 8 files (CSV, JSON) & Attribution test, 12-classifier benchmark, leave-one-site-out results, block and label sensitivity, mechanism classifier scores, carbon transport scenario \\
+\texttt{06\_timeseries/} & 3 files & Hansen forest loss per year 2001--2024 for each box; daily NASA POWER and ERA5 weather at each site \\
+\texttt{07\_hazard\_records/} & 5 files & NOAA NCEI earthquakes, tsunamis, volcanoes and event records; USGS aftershocks \\
+\texttt{08\_reference\_values/} & 2 files & Numbers other studies recorded about these events, and earlier measurement methods, with links \\
+\texttt{09\_supplement/} & 8 files (S1a--S6) & Supplementary tables cited in the article: sites, windows and scenes; input products; model settings; leave-one-site-out; footprint, block/buffer/label, carbon-fate and transport sensitivity \\
+\texttt{code/} & \texttt{reproduce\_paper\_results.ipynb}, \texttt{requirements.txt}, \texttt{acquisition/} (3 scripts) & Notebook that recomputes every number of the article; the scripts that downloaded the public inputs \\
+(top level) & \texttt{README.md}, \texttt{data\_dictionary.csv}, \texttt{LICENSE.txt} & Guide, the meaning, unit and source of every column (123 rows), licence \\
+\bottomrule
+\end{tabularx}
+\normalsize
+
+All files can be joined on \texttt{case\_id}, \texttt{row}, \texttt{col}. Keep the \texttt{cell\_index} order of \texttt{03\_event\_footprints} to reproduce the cross-validation folds exactly.
+
+\sect{4. The columns of a cell file}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}L@{}}
+\toprule
+Group & Columns \\
+\midrule
+Identity and place & \texttt{case\_id, name, carbon\_group, event, row, col, lon, lat} \\
+Label & \texttt{lost} (1 = at least 5\% of standing forest lost in the event years), \texttt{loss\_frac}, \texttt{forest\_ha}, \texttt{lost\_ha} \\
+Forest and land & \texttt{tree\_cover\_2000, forest\_frac, recent\_clearing\_frac, nbr\_recent\_clearing\_frac, dist\_old\_clearing\_km, dist\_water\_km, water\_frac} \\
+Terrain & \texttt{elevation\_m, slope\_deg, slope\_max\_deg} \\
+Biomass and carbon & \texttt{biomass\_mg\_ha, biomass\_sd\_mg\_ha} (ESA CCI, year before the event), \texttt{carbon\_stock\_t, carbon\_lost\_t} \\
+Distance to the event & \texttt{dist\_event\_km, dist\_epicentre\_km} \\
+Sentinel-2, before (\texttt{\_b}) and after (\texttt{\_a}) & \texttt{ndvi} (greenness), \texttt{nbr} (burn ratio), \texttt{ndmi} (leaf water), \texttt{mndwi} (open water), \texttt{bright} (brightness), \texttt{s2\_obs}, \texttt{s2\_scenes} \\
+Sentinel-1, before and after & \texttt{vv, vh} (radar backscatter, dB), \texttt{water} (open-water share), \texttt{s1\_obs} \\
+Change (after $-$ before) & \texttt{d\_ndvi, d\_nbr, d\_ndmi, d\_mndwi, d\_bright, d\_vv, d\_vh, d\_water} \\
+Time windows & \texttt{before\_window, after\_window} \\
+\bottomrule
+\end{tabularx}
+\normalsize
+
+\textbf{Key definitions.}
+\begin{itemize}
+\item \textbf{Forest:} Hansen tree cover in 2000 of at least 30\% on land. \textbf{Standing forest:} forest not lost before the event year. A cell is kept if at least 5\% of it is standing forest.
+\item \textbf{Event years:} the event year and the next one (2020--2024 for the clearing sites).
+\item \textbf{Carbon stock} = ESA CCI above-ground biomass $\times$ 0.47 (carbon fraction) $\times$ 1.25 (roots) $\times$ forest area. \textbf{Carbon lost} is the same, counted on the lost pixels only.
+\item \textbf{Change} variables are after minus before. The usual fire index dNBR equals $-$\texttt{d\_nbr}.
+\item \textbf{Missing optical values} (about 8\% of cells) mean that Sentinel-2 had no clear view in that window. They are left empty, not filled in.
+\end{itemize}
+
+\newpage
+\sect{5. Where the data come from (all public)}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{3.6cm}L@{}}
+\toprule
+Data & Provider & Link \\
+\midrule
+Sentinel-2 L2A, 10--20\,m & ESA / EU Copernicus, via Element84 Earth Search & \url{https://earth-search.aws.element84.com/v1} (collection \texttt{sentinel-2-l2a}) \\
+Sentinel-1 RTC, 10\,m & ESA / EU Copernicus, via Microsoft Planetary Computer & \url{https://planetarycomputer.microsoft.com/dataset/sentinel-1-rtc} \\
+Global Forest Change v1.12, 30\,m & University of Maryland, Google (Hansen et al.) & \url{https://storage.googleapis.com/earthenginepartners-hansen/GFC-2024-v1.12/download.html} \\
+ESA CCI Biomass v5.01, 100\,m & ESA Climate Change Initiative (Santoro \& Cartus) & \url{https://dap.ceda.ac.uk/neodc/esacci/biomass/data/agb/maps/v5.01/} \\
+Copernicus DEM GLO-30 & ESA, Airbus, EU Copernicus & \url{https://registry.opendata.aws/copernicus-dem/} \\
+MODIS MCD64A1 v6.1 burned area, 500\,m & NASA LP DAAC & \url{https://doi.org/10.5067/MODIS/MCD64A1.061} \\
+NASA POWER daily weather & NASA Langley Research Center & \url{https://power.larc.nasa.gov/} \\
+ERA5 daily weather & ECMWF, Copernicus Climate Change Service, via Open-Meteo & \url{https://open-meteo.com/en/docs/historical-weather-api} \\
+Global Historical Hazards (earthquakes, tsunamis, volcanoes) & NOAA National Centers for Environmental Information & \url{https://www.ngdc.noaa.gov/hazard/} \\
+Earthquake catalogue (aftershocks) & U.S. Geological Survey & \url{https://earthquake.usgs.gov/earthquakes/search/} \\
+\bottomrule
+\end{tabularx}
+\normalsize
+
+Contains modified Copernicus Sentinel data (2017--2025). Copernicus DEM: produced using Copernicus WorldDEM-30 \copyright\ DLR e.V. 2010--2014 and \copyright\ Airbus Defence and Space GmbH 2014--2018, provided under COPERNICUS by the European Union and ESA. Users must keep these attributions.
+
+\textbf{Not included:} the raw satellite images themselves (they are large and freely available from the links above). The acquisition scripts in \texttt{code/acquisition/} download them again.
+
+\sect{6. How to use it}
+{\sloppy
+\begin{enumerate}
+\item Unzip the archive and read \texttt{README.md}. Look up any column in \texttt{data\_dictionary.csv}.
+\item To study one site, open its file in \texttt{02\_cells/}. To use all sites, concatenate the 16 files; they share the same 60 columns.
+\item To reproduce the article, run \texttt{pip install -r code/requirements.txt}. Then open the notebook \texttt{reproduce\_paper\_results.ipynb} in \texttt{code/} and click \emph{Run All}. With \texttt{RETRAIN = False} it uses the saved predictions and runs in a few minutes. With \texttt{RETRAIN = True} it retrains every model (10--25 minutes). It finishes with 204 checks against the numbers in the article.
+\end{enumerate}
+}
+
+\sect{7. Limitations}
+\begin{itemize}
+\item The \emph{lost} label comes from Hansen forest loss, not from field plots.
+\item Event footprints are proxies: MODIS burned area, a Sentinel-1 flood signal, or hazard-zone rules (distance to the vent or epicentre, slope, elevation).
+\item Biomass is the ESA CCI map, not a field inventory; its standard deviation is given in \texttt{biomass\_sd\_mg\_ha}.
+\item Clearing reference sites compare 2020 with 2024 rather than a single event.
+\end{itemize}
+
+\sect{8. How to cite}
+R.~Hans, E.~J.~Sutjiadi, R.~A.~Syahputra, K.~Tang, Y.~Chen, and J.~J.~Lamug Martinez, ``Bitemporal Sentinel-1/2, forest-loss and forest-carbon cells for 16 disaster and clearing sites in Indonesia,'' Mendeley Data, v1, 2026\ifx\datadoi\empty.\else, doi: \href{https://doi.org/\datadoi}{\datadoi}.\fi
+
+Please also cite the sources in Section~5, in particular Hansen et al.\ (2013), \emph{Science} 342:850--853, and the ESA CCI Biomass product.
+
+\end{document}

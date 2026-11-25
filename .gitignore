@@ -1,8 +1,17 @@
-# secrets and local environment (never commit)
+# secrets and local environment (never commit). .env.example is the only .env file that belongs in git.
 .env
+.env.*
+!.env.example
 secrets/
 *.json.key
 *service-account*.json
+*ee-key*.json
+lyrical-respect-*.json
+*credentials*.json
+*.pem
+*.key
+*.p12
+*.pfx
 .venv/
 __pycache__/
 .DS_Store
@@ -32,3 +41,9 @@ research/*.sqlite-journal
 # grouping study: the all-in-one data file is 137 MB (over GitHub's 100 MB limit); the same data is in research/grouping/data/02_cells etc.
 research/grouping/data/grouping_data.sqlite
 research/grouping/data/02_cells/cells_all_sites.parquet
+
+# research data: published on Zenodo (doi:10.5281/zenodo.23835398), too big for git; scratch and to-delete folders
+_to_delete/
+research/data_in_brief/_work/
+research/data_in_brief/dataset/
+research/**/Indonesia_disaster_forest_cells_v*.zip

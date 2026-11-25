@@ -1,0 +1,9 @@
+# Local use: publish the two containers on this computer. docker compose picks this file up by itself.
+# API_PORT / WEB_PORT in .env change the host side only; inside the containers it is always 8081 and 8082.
+services:
+  api:
+    ports:
+      - "${API_PORT:-8081}:8081"
+  web:
+    ports:
+      - "${WEB_PORT:-8082}:8082"

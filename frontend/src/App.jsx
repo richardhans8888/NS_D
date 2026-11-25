@@ -13,6 +13,10 @@ import Analyze from './pages/Analyze'
 import Workspace from './workspace/Workspace'
 import Mining from './pages/mining/Mining'
 import TreeLab from './pages/TreeLab'
+import Verify from './pages/Verify'
+import FireLab from './pages/special/FireLab'
+import PalmLab from './pages/special/PalmLab'
+import EcoToggle from './components/EcoToggle'
 
 function Guard({ children }) {
   const { user } = useAuth()
@@ -26,14 +30,18 @@ export default function App() {
   return (
     <ToastProvider>
       <AuthProvider>
+        <EcoToggle />
         <Routes>
           <Route path="/login" element={<Login mode="login" />} />
           <Route path="/signup" element={<Login mode="signup" />} />
+          <Route path="/verify/:rid/:h" element={<Verify />} />
           <Route element={<Guard><AppShell /></Guard>}>
             <Route index element={<Home />} />
             <Route path="/projects" element={<Projects />} />
             <Route path="/analyze" element={<Analyze />} />
             <Route path="/analyze/mining" element={<Mining />} />
+            <Route path="/analyze/fire" element={<FireLab />} />
+            <Route path="/analyze/palm" element={<PalmLab />} />
             <Route path="/analyze/:id" element={<Workspace />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/reports/:id" element={<Report />} />

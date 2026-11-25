@@ -30,11 +30,8 @@ import requests
 
 from . import allometry as A
 
-CO2_PER_C = 44 / 12
-ROOTS = A.ROOT_SHOOT                    # below-ground = 0.25 x above-ground (Huang et al. 2021)
-COMBUSTION = 0.32                       # IPCC 2006 Vol. 4 Table 2.6, primary tropical forest
+from .constants import CO2_PER_C, COMBUSTION, DEFAULT_AET_MM, ROOT_SHOOT as ROOTS   # one set of constants for the system
 DEFAULT_DNBR = 0.44                     # Key & Benson 2006: lower bound of moderate-high severity (burned class is dNBR >= 0.27)
-MEAN_D_CM = 30.0                        # typical canopy tree for the FORMIND fire-mortality curve
 AIR_MOL_M2 = 356_600                    # moles of air in a 1 m2 column (10,330 kg / 0.02897 kg/mol)
 K_DIFF = 5000.0                         # horizontal eddy diffusivity, m2/s (mesoscale)
 N_PART = 600
@@ -128,8 +125,23 @@ def on_land(lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
 
 # ------------------------------------------------------------------ 1. how much
 
+_clim_cache: dict = {}
+
+
 def site_climate(lon: float, lat: float) -> dict:
-    """Last 12 months at the site (ERA5 via Open-Meteo): AET proxy for decay, and the prevailing drift of the air."""
+    """Last 12 months at the site (ERA5 via Open-Meteo): actual evapotranspiration for the decay rate, and the prevailing
+    drift of the air. AET from rainfall and reference ET with Fu's Budyko curve. Kept 12 h per ~10 km."""
+    key = (round(lon, 1), round(lat, 1))
+    hit = _clim_cache.get(key)
+    if hit and time.time() - hit[0] < 43200:
+        return hit[1]
+    out = _site_climate(lon, lat)
+    if out.get("ok"):
+        _clim_cache[key] = (time.time(), out)
+    return out
+
+
+def _site_climate(lon: float, lat: float) -> dict:
     end = date.today() - timedelta(days=7)
     start = end - timedelta(days=365)
     try:
@@ -141,10 +153,11 @@ def site_climate(lon: float, lat: float) -> dict:
         et0 = float(np.nansum(np.array(d["et0_fao_evapotranspiration"], float)))
         dirs = np.array(d["wind_direction_10m_dominant"], float)
         spd = np.array(d["wind_speed_10m_max"], float)
-        return {"ok": True, "aet_mm": round(min(rain, et0)), "rain_mm": round(rain), "et0_mm": round(et0),
-                "dirs": dirs, "speeds": spd, "period": f"{start} to {end}", "source": "ERA5 via Open-Meteo archive"}
+        return {"ok": True, "aet_mm": round(A.aet_budyko(rain, et0)), "rain_mm": round(rain), "et0_mm": round(et0),
+                "dirs": dirs, "speeds": spd, "period": f"{start} to {end}",
+                "source": "ERA5 via Open-Meteo archive; AET from rain and reference ET (Fu's Budyko curve, omega 2.6)"}
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "aet_mm": 1300, "dirs": None, "speeds": None, "error": str(e)[:160],
+        return {"ok": False, "aet_mm": DEFAULT_AET_MM, "dirs": None, "speeds": None, "error": str(e)[:160],
                 "source": "default AET 1,300 mm/yr (wet tropical lowland); weather service unreachable"}
 
 
@@ -180,13 +193,13 @@ def budget(change: dict, event: dict | None, scenario: dict, aet: float) -> dict
     if dnbr is None:
         dnbr = max(DEFAULT_DNBR, float((change.get("indices") or {}).get("dnbr_mean") or 0))
     sev = A.severity_from_dnbr(dnbr)
-    p_fire = A.fire_death_probability(MEAN_D_CM, sev, 3)
+    p_fire = A.fire_mortality_biomass(sev, 3)          # share of the stand's biomass killed (big trees survive better)
     canopy_fate = scenario.get("canopy_fate") or ("burn" if ev_type in ("fire", "volcano") else "rot")
     flood_m = float(scenario.get("flooded_mortality", 0.0))
     stress_m = float(scenario.get("stressed_mortality", 0.0))
     rules = {
         "burned": {"mortality": p_fire, "burn": COMBUSTION,
-                   "why": f"FORMIND fire mortality {round(100 * p_fire)} % at severity {sev:.2f} (dNBR {dnbr:.2f}); {round(100 * COMBUSTION)} % of the killed trees' biomass burns (IPCC)"},
+                   "why": f"FORMIND fire mortality: {round(100 * p_fire)} % of the biomass killed at severity {sev:.2f} (dNBR {dnbr:.2f}), weighted over a tropical stem-size distribution; {round(100 * COMBUSTION)} % of the killed trees' above-ground biomass burns (IPCC)"},
         "canopy_loss": {"mortality": 1.0, "burn": COMBUSTION if canopy_fate == "burn" else 0.0, "timber": 0.5 if canopy_fate == "timber" else 0.0,
                         "why": {"burn": "canopy removed and the debris burned (IPCC combustion factor 0.32)",
                                 "rot": "canopy removed; the wood is left on site to decay",
@@ -221,7 +234,7 @@ def budget(change: dict, event: dict | None, scenario: dict, aet: float) -> dict
         for kk in ("area_ha", "stock_t", "killed_t", "burned_t", "timber_t", "dead_t", "at_risk_t", "air_1y_t", "air_10y_t", "air_30y_t"):
             c[kk] = round(c[kk], 1)
     for p in patches:
-        f = lambda y: p["burned_t"] + 0.7 * p["dead_t"] * (1 - math.exp(-k * y))  # noqa: E731  (soil release adds a little later)
+        f = lambda y: A.air_within(p["dead_t"], p["burned_t"], aet, y)  # noqa: E731  (same pools as the classes)
         p.update({"air_now_t": round(p["burned_t"], 1), "air_1y_t": round(f(1), 1), "air_10y_t": round(f(10), 1),
                   "decay_t_per_day": round(0.7 * p["dead_t"] * k / 365, 2)})
         for kk in ("stock_t", "killed_t", "burned_t", "timber_t", "dead_t", "at_risk_t"):
@@ -500,8 +513,8 @@ def predict(geometry: dict, change: dict, event: dict | None = None, scenario: d
         "pools": pl, "transport": transport, "drift": rose, "sinks": fate,
         "bounds": [min(xs), min(ys), max(xs), max(ys)],
         "method": ("Carbon stock from the change detection (GEDI L4B above-ground biomass) plus roots (0.25 × AGB, Huang et al. 2021). "
-                   "Burned: FORMIND fire mortality (Busing & Solomon 2006) and IPCC 2006 combustion factor 0.32. Killed wood decays at "
-                   "k = min(1, 10^(−1.4553 + 0.0014175·AET)/12) per year (FORMIND, Sato et al. 2007): 70 % to the air, 30 % to soil. "
+                   "Burned: FORMIND fire mortality (Busing & Solomon 2006) weighted by biomass over a tropical stem-size distribution, and IPCC 2006 combustion factor 0.32. Killed wood decays at "
+                   "k = min(1, 10^(−1.4553 + 0.0014175·AET)/12) per year (FORMIND, Sato et al. 2007), AET from the site's rain and reference ET (Fu's Budyko curve): 70 % to the air, 30 % to soil. "
                    f"Transport: {N_PART} parcels carried by hourly wind at two levels with turbulent diffusion ({int(K_DIFF)} m²/s). "
                    "Column CO₂ increase assumes the parcel's CO₂ is mixed through the whole air column (comparable with OCO-2 / OCO-3). "
                    "Long-term sinks: Global Carbon Budget 2023 (Friedlingstein et al. 2023), 2013–2022 means."),

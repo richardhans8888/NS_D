@@ -19,7 +19,7 @@ import ee
 
 from . import cache, config, datasets as D, ee_client
 
-CF, C2 = 0.47, 44 / 12
+from .constants import CARBON_FRACTION as CF, CO2_PER_C as C2  # noqa: E402  (shared constants)
 WC = [(10, "tree", "Tree cover"), (20, "shrub", "Shrubland"), (30, "grass", "Grassland"), (40, "crop", "Cropland"),
       (50, "built", "Built-up"), (60, "bare", "Bare / sparse vegetation"), (80, "water", "Permanent water"),
       (90, "wetland", "Herbaceous wetland"), (95, "mangrove", "Mangrove"), (100, "moss", "Moss and lichen")]

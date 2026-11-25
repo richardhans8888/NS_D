@@ -245,6 +245,41 @@ def get_run(pid: str, rid: str, u: User = Depends(current_user), db: Session = D
             "geometry": r.geometry, "created_at": r.created_at.isoformat()}
 
 
+# ------------------------------------------------------------------ digital seal (tamper-evident report fingerprint)
+
+@router.get("/projects/{pid}/seal")
+def project_seal(pid: str, request: Request, rid: str | None = None, u: User = Depends(current_user), db: Session = Depends(get_db)):
+    from . import seal
+    p = _own(db, pid, u)
+    r = db.get(Run, rid or p.latest_run_id or "")
+    if not r or r.project_id != pid:
+        raise HTTPException(404, "Run not found")
+    return seal.issue(r, config.PUBLIC_URL or str(request.base_url))
+
+
+@router.get("/verify/{rid}/{given}")
+def verify_seal(rid: str, given: str, db: Session = Depends(get_db)):
+    """Public: anyone holding a report checks that its numbers are exactly those that were issued.
+    Nothing about the project is returned unless the fingerprint matches."""
+    from . import seal
+    r = db.get(Run, rid)
+    if not r or not seal.check(r, given):
+        return {"ok": False, "status": "unknown" if not r else "mismatch", "given": given[:64]}
+    p = db.get(Project, r.project_id)
+    res, prov = r.results or {}, r.provenance or {}
+    c, g = res.get("carbon") or {}, (res.get("landcover") or {}).get("green") or {}
+    land = ((p.settings or {}).get("land") or {}) if p else {}
+    place = ", ".join(x for x in (land.get("regency"), land.get("province")) if x)
+    h = seal.fingerprint(r)
+    return {"ok": True, "status": "authentic", "hash": h, "code": seal.code(h), "algorithm": "SHA-256",
+            "issued": r.created_at.isoformat(timespec="seconds"), "project": p.name if p else "", "place": place,
+            "standard": p.standard if p else "", "area_ha": res.get("area_ha"), "green_ha": g.get("area_ha"),
+            "co2e_t": c.get("co2e_t"), "co2e_ci90_t": c.get("co2e_ci90_t"), "rel_ci90_pct": c.get("rel_ci90_pct"),
+            "confidence": (res.get("confidence") or {}).get("score"), "footprints": c.get("footprints_inside"),
+            "datasets": len(prov.get("datasets") or []), "code_version": prov.get("code_version"),
+            "simulated": bool(res.get("simulated")), "centroid": res.get("centroid"), "geometry": r.geometry}
+
+
 @router.get("/projects/{pid}/layers")
 def project_layers(pid: str, u: User = Depends(current_user), db: Session = Depends(get_db)):
     p = _own(db, pid, u)
@@ -392,7 +427,7 @@ class TreeIn(BaseModel):
     d_method: str = "auto"
     dnbr: float = 0.44
     tolerance: int = 3
-    aet: float = 1200.0
+    aet: float = 1300.0      # wet tropical lowland (constants.DEFAULT_AET_MM)
 
 
 def _models_json(name: str):
@@ -533,7 +568,7 @@ def live_feed(region: str = "indonesia", refresh: bool = False, complete: bool =
     return live.get(region, refresh, complete)
 
 
-class EventIn(BaseModel):
+class EventProjectIn(BaseModel):
     id: str
     type: str
     title: str
@@ -545,7 +580,7 @@ class EventIn(BaseModel):
 
 
 @router.post("/projects/from-event")
-def project_from_event(ev: EventIn, u: User = Depends(current_user), db: Session = Depends(get_db)):
+def project_from_event(ev: EventProjectIn, u: User = Depends(current_user), db: Session = Depends(get_db)):
     import math
     r = min(max(ev.radius_km, 2), 30)
     dlat, dlon = r / 110.574, r / (111.320 * math.cos(math.radians(ev.lat)))

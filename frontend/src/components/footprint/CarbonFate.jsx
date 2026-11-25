@@ -94,7 +94,7 @@ export default function CarbonFate({ fp, loading, error, type, hidden, onToggle,
       {fp.facts?.map((x, i) => <p key={i} className="fp-note">{x}</p>)}
       {fp.notes?.map((x, i) => <p key={'n' + i} className="fp-note">{x}</p>)}
       {fp.errors?.length > 0 && <p className="fp-note warn">Some layers could not be built: {fp.errors.join(' · ')}</p>}
-      <p className="fp-src">{fp.sources?.join(' · ')}. Carbon: GEDI L4B biomass on ESA WorldCover trees × 0.47 × 44/12.</p>
+      <p className="fp-src">{fp.sources?.join(' · ')}. Carbon: GEDI L4B biomass on ESA WorldCover vegetation × 0.47 × 44/12; fire mortality weighted by tree size; decay at the site's climate.</p>
     </div>
   )
 }

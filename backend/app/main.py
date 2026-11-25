@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import os
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import analysis, auth, cache, config, db, ee_client, mining_routes, routes
+from . import analysis, auth, cache, config, db, ee_client, mining_routes, routes, special_routes
 from . import cases as C
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
@@ -25,21 +26,30 @@ WEB = config.ROOT / "frontend" / "dist"
 
 @asynccontextmanager
 async def lifespan(_app):
-    db.create_all()
+    try:
+        db.create_all()
+    except Exception as e:  # noqa: BLE001  cloud database down: fall back to local SQLite unless DB_STRICT=1
+        if os.getenv("DB_STRICT") == "1" or not config.DATABASE_URL:
+            raise
+        db.fall_back_to_local(e)
+        db.create_all()
     if not config.SIMULATE_EE:
         threading.Thread(target=ee_client.init, daemon=True).start()
         from . import live
         if config.WARM_LIVE:
             threading.Thread(target=live.warm_forever, daemon=True).start()
+            from . import specialty   # Fire carbon / Palm oil pages: the slow Indonesia-wide numbers, once
+            threading.Thread(target=specialty.warm, daemon=True).start()
     yield
 
 
 app = FastAPI(title="NusaCarbon Private Technologies · MRV API", version="0.2.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8082", "http://127.0.0.1:8082"],
                    allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 app.include_router(auth.router)
 app.include_router(routes.router)
 app.include_router(mining_routes.router)
+app.include_router(special_routes.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

@@ -1,0 +1,87 @@
+# NusaCarbon CI: on every push and pull request
+#   web     build the React app
+#   api     install the API, compile it, start it in simulated mode and call /api/ping
+#   images  build both Docker images (and publish them to GitHub's registry on main)
+#   secrets scan the whole git history for keys, tokens and passwords (gitleaks)
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: No secrets in the repository
+    runs-on: ubuntu-latest
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}", GITLEAKS_ENABLE_SUMMARY: "true" }
+
+  web:
+    name: Web app (Vite build)
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with: { name: web-dist, path: frontend/dist, retention-days: 7 }
+
+  api:
+    name: API (compile + smoke test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements.txt }
+      - run: pip install -r backend/requirements.txt
+      - name: Compile every module
+        run: python -m compileall -q backend/app
+      - name: Start in simulated mode and ping it
+        working-directory: backend
+        env: { NC_SIMULATE_EE: "1", NC_WARM: "0", PORT: "8081" }
+        run: |
+          uvicorn app.main:app --host 127.0.0.1 --port 8081 > uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8081/api/ping && ok=1 && break; sleep 1; done
+          [ "${ok:-}" = 1 ] || { echo "API did not answer"; cat uvicorn.log; exit 1; }
+
+  images:
+    name: Docker images
+    runs-on: ubuntu-latest
+    needs: [web, api]
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Image names (lower case, as the registry wants them)
+        run: echo "REPO=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: Sign in to GitHub's registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - name: API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ env.REPO }}/nusacarbon-api:latest,${{ env.REPO }}/nusacarbon-api:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Web image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ env.REPO }}/nusacarbon-web:latest,${{ env.REPO }}/nusacarbon-web:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

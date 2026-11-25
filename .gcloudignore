@@ -1,0 +1,28 @@
+# Google Cloud Run deploy (scripts/app/deploy.sh): what is NOT uploaded with the source. Without this file gcloud
+# guesses from .gitignore; this makes it explicit so no environment file or key can ever travel with a deploy.
+.git
+.gitignore
+.venv
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.p12
+*ee-key*.json
+lyrical-respect-*.json
+*service-account*.json
+*credentials*.json
+*.json.key
+backend/.cache
+backend/data
+backend/ml/data
+outputs
+reference
+research
+carbon-stress-app
+frontend/node_modules
+frontend/dist
+**/__pycache__
+**/.DS_Store

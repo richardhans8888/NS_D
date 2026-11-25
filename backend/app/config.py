@@ -6,6 +6,17 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[2]          # the AI/ folder
 load_dotenv(ROOT / ".env")
 
+
+def secret(name: str, default: str = "") -> str:
+    """A secret from the environment, or from the file named in <NAME>_FILE.
+    The file form is for Docker secrets on a shared server: a value given as a file never shows up in
+    `docker inspect` or `docker exec ... env`, which any user in the docker group can run."""
+    path = os.getenv(name + "_FILE", "").strip()
+    if path and Path(path).is_file():
+        return Path(path).read_text().strip()
+    return os.getenv(name, default).strip()
+
+
 EE_PROJECT = os.getenv("EE_PROJECT", "lyrical-respect-510101-d5")
 # Optional: path to a service-account JSON key. Empty = use your own login
 # (the one `make login` saves to ~/.config/earthengine/credentials).
@@ -16,7 +27,7 @@ CS_PLUS_THRESHOLD = float(os.getenv("CS_PLUS_THRESHOLD", "0.6"))   # Cloud Score
 
 # Database. Empty = local SQLite file. For the cloud, a Postgres URL
 # (Supabase / Neon / Cloud SQL), e.g. postgresql://user:pass@host:5432/postgres
-DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+DATABASE_URL = secret("DATABASE_URL")
 ON_CLOUD_RUN = bool(os.getenv("K_SERVICE"))          # set by Google Cloud Run
 ON_RENDER = bool(os.getenv("RENDER"))                # set by Render
 SERVERLESS = bool(os.getenv("VERCEL"))               # Vercel: no always-on process, read-only disk except /tmp
@@ -34,8 +45,8 @@ SIMULATE_EE = os.getenv("NC_SIMULATE_EE", "") == "1"
 SESSION_DAYS = 30
 
 # Google sign-in (OAuth 2.0 / OpenID Connect). Empty = button hidden.
-GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
-GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+GOOGLE_CLIENT_ID = secret("GOOGLE_CLIENT_ID")
+GOOGLE_CLIENT_SECRET = secret("GOOGLE_CLIENT_SECRET")
 GOOGLE_REDIRECT_URI_SET = bool(os.getenv("GOOGLE_REDIRECT_URI", "").strip())   # explicit value wins; otherwise built from the request host
 GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", (PUBLIC_URL or "http://localhost:8000") + "/api/auth/google/callback").strip()
 # Optional: only these email domains may sign in with Google, e.g. "nusacarbon.id,binus.ac.id"

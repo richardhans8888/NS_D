@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { X, RefreshCw, Crosshair, BookOpen, Activity, ArrowUpRight, MapPinned } from 'lucide-react'
+import { X, RefreshCw, Crosshair, BookOpen, Activity, ArrowUpRight, MapPinned, Eye, EyeOff } from 'lucide-react'
 import { get } from '../api'
 import { loadLive } from '../lib/liveFeed'
 import { num, parseDate } from '../format'
@@ -84,7 +84,7 @@ export function regionFor(geometry, map) {
   return c[0] >= ID_BOX[0] && c[0] <= ID_BOX[2] && c[1] >= ID_BOX[1] && c[1] <= ID_BOX[3] ? 'indonesia' : 'world'
 }
 
-export default function DisasterPanel({ map, feed, region, setRegion, geometry, drawing, frame = true, plumeElsewhere = false, onClose, onGuide, onStatus, onUseZone }) {
+export default function DisasterPanel({ map, feed, region, setRegion, geometry, drawing, frame = true, plumeElsewhere = false, onClose, onGuide, onStatus, onUseZone, focusId = null }) {
   const { data, loading, err, reload } = feed
   const [type, setType] = useState('all')
   const [sel, setSel] = useState(null)
@@ -122,6 +122,19 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
   const hits = events.filter((e) => e.hits).length
   const near = a ? events.filter((e) => e.dist <= 150).length : null
 
+  // Focus: once there is a project area (or a zone was sent to analysis) the map shows only the events that matter to it,
+  // so the analysed zone is not buried under every other marker in the country. 'Show all' brings the rest back.
+  const [showAll, setShowAll] = useState(false)
+  useEffect(() => { setShowAll(false) }, [focusId, geometry])
+  useEffect(() => { if (focusId) setSel(focusId) }, [focusId])
+  const focusIds = useMemo(() => {
+    if (!a || showAll) return null
+    const ids = new Set(focusId ? [focusId] : events.filter((e) => e.hits).map((e) => e.id))
+    if (sel) ids.add(sel)
+    return ids
+  }, [a, showAll, focusId, events, sel])
+  const hiddenN = focusIds ? events.filter((e) => (type === 'all' || e.type === type) && !focusIds.has(e.id)).length : 0
+
   // zones + markers on the analysis map
   useEffect(() => {
     if (!map) return
@@ -138,7 +151,7 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
 
   useEffect(() => {
     if (!map?.getSource('dz')) return
-    const vis = events.filter((e) => type === 'all' || e.type === type)
+    const vis = events.filter((e) => (type === 'all' || e.type === type) && (!focusIds || focusIds.has(e.id)))
     map.getSource('dz').setData({ type: 'FeatureCollection', features: vis.filter((e) => !(e.id === sel && fp.data?.event_id === sel)).map((e) => ({ type: 'Feature', geometry: circle(e.lon, e.lat, e.radius_km, 48), properties: { c: HAZARD[e.type]?.color || '#aaa', sel: e.id === sel } })) })
     const keep = new Set(vis.map((e) => e.id))
     Object.entries(markers.current).forEach(([id, mk]) => { if (!keep.has(id)) { mk.remove(); delete markers.current[id] } })
@@ -151,8 +164,9 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
       div.onclick = (ev) => { ev.stopPropagation(); pick(e.id, true) }
       markers.current[e.id] = new maplibregl.Marker({ element: div }).setLngLat([e.lon, e.lat]).addTo(map)
     }
-    Object.entries(markers.current).forEach(([id, mk]) => mk.getElement().classList.toggle('on', id === sel))
-  }, [map, events, type, sel, fp.data])
+    const drawn = fp.data?.event_id === sel
+    Object.entries(markers.current).forEach(([id, mk]) => { const el = mk.getElement(); el.classList.toggle('on', id === sel); el.classList.toggle('fp', id === sel && drawn) })
+  }, [map, events, type, sel, fp.data, focusIds])
 
   useEffect(() => { Object.values(markers.current).forEach((mk) => { mk.getElement().style.pointerEvents = drawing ? 'none' : '' }) }, [drawing, events, type])
 
@@ -176,7 +190,7 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
   const pick = (id, fromMap = false) => {
     setSel((s) => (s === id && !fromMap ? null : id))
     const e = events.find((x) => x.id === id)
-    if (e && map) map.flyTo({ center: [e.lon, e.lat], zoom: Math.max(7.4, 11 - Math.log2(e.radius_km)), padding: { left: 470, right: 420, top: 80, bottom: 40 }, duration: 1200, essential: true })
+    if (e && map) map.flyTo({ center: [e.lon, e.lat], zoom: Math.max(7.4, 11 - Math.log2(e.radius_km)), offset: [25, 20], duration: 1200, essential: true })   // offset, not padding: padding on flyTo sticks to the map and adds to every later fit
     setTimeout(() => listRef.current?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: fromMap ? 'nearest' : 'start', behavior: 'smooth' }), 80)
   }
 
@@ -206,6 +220,14 @@ export default function DisasterPanel({ map, feed, region, setRegion, geometry, 
             <span>{hits ? 'Carbon and its measurement may be disturbed here right now.' : 'Sorted by distance from your project area.'}</span>
           </div>
           {onStatus && <button className="btn-plain" onClick={onStatus}><Activity size={13} /> Status</button>}
+        </div>
+      )}
+
+      {a && data && (focusIds || showAll) && (
+        <div className="dz-focus">
+          {showAll
+            ? <><Eye size={13} /><span>Showing all {events.length} events on the map</span><button onClick={() => setShowAll(false)}>Only {focusId ? 'the analysed zone' : 'my area'}</button></>
+            : <><EyeOff size={13} /><span>{focusId ? 'Map shows only the analysed zone' : focusIds.size ? `Map shows only the ${focusIds.size} event${focusIds.size > 1 ? 's' : ''} touching your area` : 'No event touches your area, so the map is clear'}{hiddenN ? ` · ${hiddenN} hidden` : ''}</span>{hiddenN > 0 && <button onClick={() => setShowAll(true)}>Show all</button>}</>}
         </div>
       )}
 

@@ -22,6 +22,51 @@ make run       # opens http://localhost:8000
 create becomes the admin. Before `make login`, the Cloud project must have the Earth Engine API
 enabled and be registered for Earth Engine.
 
+### Run with Docker
+
+Two containers, each on its own port: the API (FastAPI + Earth Engine) on **8081** and the web app (nginx) on **8082**.
+The web container forwards `/api` to the API, so you only open the web address.
+
+```bash
+cp .env.example .env                       # fill in EE_PROJECT (+ Google sign-in keys if you use them)
+cp <your-earth-engine-key>.json secrets/ee-key.json   # secrets/ is ignored by git
+make docker                                # = docker compose up -d --build
+open http://localhost:8082                 # API alone: http://localhost:8081/docs
+```
+
+`docker compose logs -f api` follows the API; `make docker-stop` stops both. `docker-compose.server.yml` adds the settings
+for the campus server (tunnel network, TCP DNS, no published ports). The root `Dockerfile` still builds the old
+all-in-one image for single-service hosts such as Cloud Run and Render.
+
+GitHub Actions (`.github/workflows/ci.yml`) builds the web app, smoke-tests the API in simulated mode and builds both
+images on every push; on `main` it also publishes them to `ghcr.io`. `deploy.yml` rebuilds the containers on the campus
+server through a self-hosted runner (started by hand from the Actions tab; see the file for the runner setup).
+
+### Secrets: where they live, and what never leaves this computer
+
+| Secret | Lives in | Never in |
+|---|---|---|
+| Earth Engine service-account key (`*.json`) | `secrets/ee-key.json` locally; `~/nusacarbon/secrets/` on the server; Secret Manager on Cloud Run | git, Docker images, deploy uploads |
+| Google sign-in client ID + secret, database URL | `.env` locally (`.env.example` has the names only); `app.env` on the server | git, Docker images, deploy uploads |
+| User accounts, password hashes, sessions | `backend/data/nusacarbon.db` or the cloud Postgres | git, Docker images |
+
+How that is enforced:
+- `.gitignore`, `.dockerignore`, `.gcloudignore` and `.vercelignore` all exclude `.env*` (except `.env.example`), `secrets/`,
+  every key file pattern (`*ee-key*.json`, `lyrical-respect-*.json`, `*service-account*.json`, `*.pem`, `*.key`, ...),
+  `backend/data` and `backend/.cache`. The images only ever receive `backend/`, `frontend/` and `requirements.txt`.
+- Secrets reach a running container at start, not at build: `env_file: .env` and the key mounted read-only at
+  `/secrets/ee-key.json` (docker-compose.yml). Nothing is baked into an image, so images can be pushed to a registry.
+- `make hooks` installs a git pre-commit guard (`scripts/git-hooks/pre-commit`) that refuses a commit containing an
+  `.env` file, a key file, a database, or a line that looks like a private key, OAuth secret, API key or a database URL
+  with its password.
+- CI runs gitleaks over the whole history on every push (`.gitleaks.toml` lists the documented placeholders).
+- On a shared server anyone in the `docker` group can read a container's environment with `docker inspect`. For that case
+  every secret can be given as a file instead: set `GOOGLE_CLIENT_SECRET_FILE=/run/secrets/google_secret` (likewise
+  `GOOGLE_CLIENT_ID_FILE`, `DATABASE_URL_FILE`) and mount the file; the environment then holds only the path.
+
+If a secret was ever exposed, rotate it (new OAuth client secret in Google Cloud Console, a new Earth Engine key, a new
+database password) rather than only deleting the copy: the old value stays valid until it is revoked.
+
 ## Cloud database
 
 Out of the box, accounts and projects live in `backend/data/nusacarbon.db` on this Mac.

@@ -165,7 +165,7 @@ export default function TreeLab() {
                 </div>
               </div>
               <FateChart fire={res.fate.fire} wind={res.fate.windthrow} />
-              <div className="src">Fire mortality: FORMIND fire module (Busing &amp; Solomon 2006), severity from dNBR (0.10 → 0, 0.66 → 1, our proposed link). Burned share: IPCC combustion factor 0.32. Decay: FORMIND carbon cycle (Sato et al. 2007) at AET 1,200 mm; soil turnover assumed.</div>
+              <div className="src">Fire mortality: FORMIND fire module (Busing &amp; Solomon 2006), severity from dNBR (0.10 → 0, 0.66 → 1, our proposed link). Burned share: IPCC combustion factor 0.32. Decay: FORMIND carbon cycle (Sato et al. 2007) at AET 1,300 mm (wet tropical lowland; the carbon flow uses the site's own climate); soil turnover assumed.</div>
             </div>
           )}
         </div>

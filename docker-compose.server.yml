@@ -1,0 +1,17 @@
+# Extra settings for the shared campus server (csbui). Use together with docker-compose.yml, which leaves out the
+# local override file, so no port is opened on the server:
+#   docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build
+# - joins the Cloudflare tunnel's network: the tunnel reaches the site at  http://nusacarbon-web:8082
+#   (the API alone at http://nusacarbon-api:8081)
+# - looks up DNS over TCP (the campus network blocks normal UDP DNS, which left Earth Engine unreachable)
+services:
+  api:
+    dns_opt: [use-vc]
+    networks: [default, tunnel]
+  web:
+    dns_opt: [use-vc]
+    networks: [default, tunnel]
+networks:
+  tunnel:
+    external: true
+    name: tunnel_default

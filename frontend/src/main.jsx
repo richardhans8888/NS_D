@@ -1,3 +1,4 @@
+import './perf.js'                    // first: the shared frame clock and eco mode
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'

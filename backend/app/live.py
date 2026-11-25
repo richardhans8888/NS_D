@@ -37,7 +37,7 @@ UA = {"User-Agent": "NusaCarbon-Private-Technologies/0.3 (environmental research
 GEDI_L4B = "LARSE/GEDI/GEDI04_B_002"
 RADIUS_KM = {"volcano": 10, "fire": 5, "earthquake": 20, "flood": 15, "storm": 30,
              "landslide": 5, "drought": 25, "haze": 25, "disturbance": 8, "other": 10}
-CO2_FACTOR = 0.47 * 44 / 12
+from .constants import CO2E_PER_T_BIOMASS as CO2_FACTOR  # noqa: E402
 
 _cache: dict = {}
 _locks = {r: threading.Lock() for r in REGIONS}
@@ -701,9 +701,7 @@ def _dedupe(events: list[dict]) -> list[dict]:
 WC_LIVE = [("tree", "Tree cover", 10, "#1f7a3f"), ("mangrove", "Mangrove", 95, "#0f766e"), ("shrub", "Shrubland", 20, "#6f9e3a"),
            ("grass", "Grassland", 30, "#b5cf5a"), ("crop", "Cropland", 40, "#e4c65a"), ("wetland", "Herbaceous wetland", 90, "#4fb3a9"),
            ("water", "Open water", 80, "#2f6fdf"), ("built", "Built-up", 50, "#c75a4a"), ("bare", "Bare / sparse", 60, "#a0703a")]
-GREEN_WC = [10, 20, 30, 40, 90, 95, 100]
-ROOT_SHOOT = 0.37          # IPCC 2006 Table 4.4, tropical rainforest (indicative, not in total)
-CF, C2CO2, Z90 = 0.47, 44 / 12, 1.645
+from .constants import WC_VEGETATION as GREEN_WC, ROOT_SHOOT, CARBON_FRACTION as CF, CO2_PER_C as C2CO2, Z90  # noqa: E402  (shared)
 
 
 def _detail_image():

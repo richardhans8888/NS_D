@@ -172,6 +172,19 @@ def kv_set(key: str, value: dict) -> None:
         pass
 
 
+def fall_back_to_local(reason: Exception) -> None:
+    """The configured database is unreachable: switch this process to the local SQLite file so the app still
+    starts (demo laptop, no internet, paused cloud database). Set DB_STRICT=1 to crash instead."""
+    global engine
+    host = urlparse(normalise_url(config.DATABASE_URL)).hostname or "?"
+    print(f"\n!! Database at {host} is unreachable ({type(reason).__name__}). "
+          f"Using the local SQLite file {config.DATA_DIR / 'nusacarbon.db'} instead.\n"
+          "!! Accounts and projects saved now stay on this computer. Fix DATABASE_URL in .env and restart to go back.\n",
+          flush=True)
+    engine = make_engine("")
+    SessionLocal.configure(bind=engine)
+
+
 def create_all(e=None):
     e = e or engine
     Base.metadata.create_all(e)

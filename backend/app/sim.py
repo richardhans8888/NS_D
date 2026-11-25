@@ -559,7 +559,7 @@ def cnn_predict(geom: dict) -> dict:
            "green_ha": round(ha * 0.88, 2), "agbd_mean": round(rng.uniform(150, 230), 1), "agreement_dw_pct": round(rng.uniform(82, 90), 1),
            "mean_confidence": round(rng.uniform(0.74, 0.86), 3), "window": ["2025-10-11", "2026-10-12"], "overlays": [],
            "timing": {"fetch_s": 3.4, "inference_ms_per_tile": 41.0, "total_s": 4.1}, "gedi_check": {"n": 212, "rmse": 68.3, "bias": -4.1}}
-    out["co2e_t"] = round(out["agbd_mean"] * out["green_ha"] * 0.47 * 44 / 12, 1)
+    out["co2e_t"] = round(out["agbd_mean"] * out["green_ha"] * geo.CARBON_FRACTION * geo.CO2_PER_C, 1)
     try:
         import numpy as np
         from ml.infer import _inside_mask, colorize, png_rgba

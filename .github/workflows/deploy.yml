@@ -1,0 +1,31 @@
+# Deploy to the campus server with a self-hosted GitHub Actions runner.
+# Started by hand (Actions -> Deploy -> Run workflow), so nothing waits in the queue while no runner is installed.
+#
+# One-time setup on the server, as the account that runs NusaCarbon:
+#   GitHub repo -> Settings -> Actions -> Runners -> New self-hosted runner -> Linux, follow the commands,
+#   give it the label  nusacarbon  when asked, then  sudo ./svc.sh install && sudo ./svc.sh start
+# The runner needs outbound HTTPS to github.com (the campus DNS problem must be fixed first) and the ability
+# to run docker (user in the docker group, or sudo without a password for docker).
+name: Deploy
+on:
+  workflow_dispatch:
+
+jobs:
+  server:
+    name: Rebuild on the campus server
+    runs-on: [self-hosted, nusacarbon]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Settings and key stay on the server
+        run: |
+          test -f "$HOME/nusacarbon/secrets/app.env" || { echo "missing $HOME/nusacarbon/secrets/app.env"; exit 1; }
+          test -f "$HOME/nusacarbon/secrets/ee-key.json" || { echo "missing $HOME/nusacarbon/secrets/ee-key.json"; exit 1; }
+          cp "$HOME/nusacarbon/secrets/app.env" .env
+          mkdir -p secrets && cp "$HOME/nusacarbon/secrets/ee-key.json" secrets/ee-key.json
+      - name: Build and restart both containers
+        run: docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build --remove-orphans
+      - name: Check the API answers
+        run: |
+          for i in $(seq 1 30); do docker exec nusacarbon-api python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8081/api/ping',timeout=4)" && exit 0; sleep 2; done
+          docker logs --tail 50 nusacarbon-api; exit 1

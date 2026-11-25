@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# NusaCarbon: refuses any commit that would put a secret into git.
+# Installed by  make hooks  (sets git's core.hooksPath to scripts/git-hooks). Skip once with  git commit --no-verify.
+set -u
+bad=0
+say() { printf '\033[31mBLOCKED\033[0m %s\n' "$*"; bad=1; }
+
+# 1. file names that must never be committed
+while IFS= read -r f; do
+  [ -z "$f" ] && continue
+  base=${f##*/}
+  case "$base" in
+    .env.example) ;;
+    .env|.env.*)                         say "$f  (environment file: secrets live in .env, only .env.example belongs in git)" ;;
+    *.pem|*.key|*.p12|*.pfx)             say "$f  (private key / certificate)" ;;
+    *ee-key*.json|lyrical-respect-*.json|*service-account*.json|*credentials*.json|*.json.key)
+                                         say "$f  (Google / Earth Engine key file)" ;;
+    nusacarbon.db|*.db)                  say "$f  (database with user accounts and sessions)" ;;
+  esac
+  case "$f" in
+    secrets/*|*/secrets/*)               say "$f  (the secrets/ folder is never committed)" ;;
+    backend/data/*)                      say "$f  (local database folder)" ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR)
+
+# 2. secret-looking content in the added lines
+added=$(git diff --cached -U0 --diff-filter=ACMR -- . ':!*.ipynb' ':!*.lock' ':!package-lock.json' | grep -E '^\+' | grep -vE '^\+\+\+ ')
+check() {  # pattern  label
+  hits=$(printf '%s\n' "$added" | grep -nE "$1" | grep -vE 'xxxx|<[a-z_-]+>|\.\.\.|placeholder|your[-_]?(pass|secret|key)|\.env\.example|_FILE=/' | head -3)
+  [ -n "$hits" ] && { say "$2:"; printf '%s\n' "$hits" | cut -c1-120 | sed 's/^/        /'; }
+}
+check 'BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY'                 'a private key'
+check '"private_key"[[:space:]]*:'                                   'a service-account JSON key'
+check 'GOCSPX-[A-Za-z0-9_-]{10,}'                                    'a Google OAuth client secret'
+check 'AIza[0-9A-Za-z_-]{30,}'                                       'a Google API key'
+check 'postgres(ql)?://[^:/[:space:]]+:[^@/[:space:]]{4,}@'          'a database URL with its password'
+check 'AKIA[0-9A-Z]{16}'                                             'an AWS access key'
+check '(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}' 'a GitHub token'
+check 'sk-[A-Za-z0-9]{32,}'                                          'an API key'
+check 'xox[baprs]-[A-Za-z0-9-]{20,}'                                 'a Slack token'
+check '(SECRET|PASSWORD|TOKEN|API_KEY)[A-Z_]*=[^[:space:]]{8,}'      'a secret assigned in a file (should be in .env)'
+
+if [ "$bad" = 1 ]; then
+  echo
+  echo "Nothing was committed. Move the value into .env (git ignores it) or into secrets/, then commit again."
+  echo "If this is really a false alarm:  git commit --no-verify"
+  exit 1
+fi

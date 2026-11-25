@@ -1,0 +1,124 @@
+file,column,description,unit,source
+01_sites/sites.csv,case_id,"Site identifier (B01-B12, G13-G16)",,
+01_sites/sites.csv,name,Site name,,
+01_sites/sites.csv,carbon_group,"Carbon group: how the event removes carbon (Burn, Break, Drown & dry, Hidden, Human clearing). G13 is listed as Hidden here; the related article reassigns it to Burn because real loss was found",,
+01_sites/sites.csv,mechanism,Short description of the damage mechanism,,
+01_sites/sites.csv,event,"Event date (YYYY-MM-DD) or ""ongoing"" for clearing reference sites",date,
+01_sites/sites.csv,event_years,Years whose Hansen loss counts as event loss (event year and the next; 2020-2024 for clearing sites),year,
+01_sites/sites.csv,lon,Event point longitude,degrees (WGS84),
+01_sites/sites.csv,lat,Event point latitude,degrees (WGS84),
+01_sites/sites.csv,box_half_km,Half-width of the square study box around the event point,km,
+01_sites/sites.csv,west,Study box west edge,degrees,
+01_sites/sites.csv,south,Study box south edge,degrees,
+01_sites/sites.csv,east,Study box east edge,degrees,
+01_sites/sites.csv,north,Study box north edge,degrees,
+01_sites/sites.csv,before_start,Start of the before window,date,
+01_sites/sites.csv,before_end,End of the before window,date,
+01_sites/sites.csv,during_start,Start of the during-event window (used for the Sentinel-1 flood footprint),date,
+01_sites/sites.csv,during_end,End of the during-event window,date,
+01_sites/sites.csv,after_start,Start of the after window,date,
+01_sites/sites.csv,after_end,End of the after window,date,
+01_sites/sites.csv,before_composite,Dates of the before composite actually used for the cell table,date range,
+01_sites/sites.csv,after_composite,Dates of the after composite actually used for the cell table,date range,
+01_sites/sites.csv,n_cells,Number of 500 m forest cells in the site,count,
+01_sites/sites.csv,n_lost,Cells that lost at least 5% of their standing forest in the event years (lost = 1),count,Hansen GFC v1.12
+01_sites/sites.csv,footprint_rule,Rule that defines the independent event footprint,,
+01_sites/sites.csv,what_happens,What the event does to the trees,,
+01_sites/sites.csv,when_carbon_reaches_air,When the lost carbon reaches the atmosphere,,
+01_sites/sites.csv,slug,Short name used in the cell file names,,
+01_sites/carbon_groups.csv,carbon_group,Carbon group,,
+01_sites/carbon_groups.csv,what_happens,What happens to the trees,,
+01_sites/carbon_groups.csv,when_carbon_reaches_air,When the carbon reaches the air,,
+01_sites/carbon_groups.csv,sites,Number of sites,,
+01_sites/carbon_groups.csv,site_ids,Site identifiers,,
+02_cells/cells_<case_id>_<slug>.csv (16 files),case_id,Site identifier,,
+02_cells/cells_<case_id>_<slug>.csv (16 files),name,Site name,,
+02_cells/cells_<case_id>_<slug>.csv (16 files),carbon_group,Carbon group of the site,,
+02_cells/cells_<case_id>_<slug>.csv (16 files),event,"Event date or ""ongoing""",,
+02_cells/cells_<case_id>_<slug>.csv (16 files),row,Cell row in the site grid (0 = north edge),index,
+02_cells/cells_<case_id>_<slug>.csv (16 files),col,Cell column in the site grid (0 = west edge),index,
+02_cells/cells_<case_id>_<slug>.csv (16 files),lon,"Cell centre longitude (grid step 0.0045 degrees, about 500 m)",degrees (WGS84),
+02_cells/cells_<case_id>_<slug>.csv (16 files),lat,Cell centre latitude,degrees (WGS84),
+02_cells/cells_<case_id>_<slug>.csv (16 files),lost,"Label: 1 if the cell lost at least 5% of its standing forest in the event years, else 0",0/1,Hansen GFC v1.12
+02_cells/cells_<case_id>_<slug>.csv (16 files),tree_cover_2000,Mean tree canopy cover in 2000,%,Hansen GFC v1.12
+02_cells/cells_<case_id>_<slug>.csv (16 files),forest_frac,Share of the cell that was forest (tree cover >= 30%) still standing when the event began,0-1,Hansen GFC v1.12
+02_cells/cells_<case_id>_<slug>.csv (16 files),recent_clearing_frac,Share of the cell forest cleared in the 3 years before the event,0-1,Hansen GFC v1.12
+02_cells/cells_<case_id>_<slug>.csv (16 files),nbr_recent_clearing_frac,"Same, averaged over the 3 x 3 neighbouring cells",0-1,Hansen GFC v1.12
+02_cells/cells_<case_id>_<slug>.csv (16 files),dist_old_clearing_km,Mean distance to forest cleared before the event,km,Hansen GFC v1.12
+02_cells/cells_<case_id>_<slug>.csv (16 files),dist_water_km,Mean distance to permanent water,km,Hansen GFC v1.12 data mask
+02_cells/cells_<case_id>_<slug>.csv (16 files),water_frac,Share of the cell that is permanent water,0-1,Hansen GFC v1.12 data mask
+02_cells/cells_<case_id>_<slug>.csv (16 files),elevation_m,Mean elevation,m,Copernicus DEM GLO-30
+02_cells/cells_<case_id>_<slug>.csv (16 files),slope_deg,Mean slope,degrees,Copernicus DEM GLO-30
+02_cells/cells_<case_id>_<slug>.csv (16 files),slope_max_deg,Maximum slope,degrees,Copernicus DEM GLO-30
+02_cells/cells_<case_id>_<slug>.csv (16 files),biomass_mg_ha,Mean above-ground biomass of the standing forest in the year before the event,Mg/ha,ESA CCI Biomass v5.01
+02_cells/cells_<case_id>_<slug>.csv (16 files),biomass_sd_mg_ha,Mean per-pixel biomass uncertainty (standard deviation),Mg/ha,ESA CCI Biomass v5.01
+02_cells/cells_<case_id>_<slug>.csv (16 files),carbon_stock_t,"Carbon in the standing forest before the event, trees and roots: AGB x 0.47 x 1.25 x area",t C,"ESA CCI Biomass v5.01, Hansen GFC v1.12"
+02_cells/cells_<case_id>_<slug>.csv (16 files),carbon_lost_t,Part of carbon_stock_t on pixels that lost their forest in the event years,t C,"ESA CCI Biomass v5.01, Hansen GFC v1.12"
+02_cells/cells_<case_id>_<slug>.csv (16 files),forest_ha,Standing forest area before the event,ha,Hansen GFC v1.12
+02_cells/cells_<case_id>_<slug>.csv (16 files),lost_ha,Forest area lost in the event years,ha,Hansen GFC v1.12
+02_cells/cells_<case_id>_<slug>.csv (16 files),loss_frac,lost_ha / forest_ha,0-1,Hansen GFC v1.12
+02_cells/cells_<case_id>_<slug>.csv (16 files),dist_event_km,"Distance from the cell centre to the event point (vent, landslide area or site centre)",km,
+02_cells/cells_<case_id>_<slug>.csv (16 files),dist_epicentre_km,Distance to the USGS epicentre (earthquake sites only),km,USGS
+02_cells/cells_<case_id>_<slug>.csv (16 files),"ndvi_b, ndvi_a, d_ndvi","NDVI = (NIR - red)/(NIR + red) before, after, and after - before",index,Sentinel-2 L2A
+02_cells/cells_<case_id>_<slug>.csv (16 files),"nbr_b, nbr_a, d_nbr","NBR = (NIR - SWIR2)/(NIR + SWIR2) before, after, change (dNBR in the fire literature = -d_nbr)",index,Sentinel-2 L2A
+02_cells/cells_<case_id>_<slug>.csv (16 files),"ndmi_b, ndmi_a, d_ndmi","NDMI = (NIR - SWIR1)/(NIR + SWIR1) before, after, change",index,Sentinel-2 L2A
+02_cells/cells_<case_id>_<slug>.csv (16 files),"mndwi_b, mndwi_a, d_mndwi","MNDWI = (green - SWIR1)/(green + SWIR1) before, after, change",index,Sentinel-2 L2A
+02_cells/cells_<case_id>_<slug>.csv (16 files),"bright_b, bright_a, d_bright","Brightness = mean(green, red, NIR) before, after, change",reflectance,Sentinel-2 L2A
+02_cells/cells_<case_id>_<slug>.csv (16 files),"s2_obs_b, s2_obs_a",Mean number of clear Sentinel-2 observations per 100 m pixel in the composite,count,Sentinel-2 L2A
+02_cells/cells_<case_id>_<slug>.csv (16 files),"s2_scenes_b, s2_scenes_a",Number of Sentinel-2 scenes in the composite (max 24),count,Sentinel-2 L2A
+02_cells/cells_<case_id>_<slug>.csv (16 files),"vv_b, vv_a, d_vv","Median gamma0 VV backscatter before, after, change",dB,Sentinel-1 RTC
+02_cells/cells_<case_id>_<slug>.csv (16 files),"vh_b, vh_a, d_vh","Median gamma0 VH backscatter before, after, change",dB,Sentinel-1 RTC
+02_cells/cells_<case_id>_<slug>.csv (16 files),"water_b, water_a, d_water","Share of radar observations that look like open water (VV < -18 dB) before, after, change",0-1,Sentinel-1 RTC
+02_cells/cells_<case_id>_<slug>.csv (16 files),"s1_obs_b, s1_obs_a",Mean number of Sentinel-1 observations per 100 m pixel,count,Sentinel-1 RTC
+02_cells/cells_<case_id>_<slug>.csv (16 files),"before_window, after_window",Dates of the before and after composites,date range,
+03_event_footprints/cell_footprints.csv,cell_index,Row order of the cell in the related article run (0-268216); keep it to reproduce fold assignment exactly,index,
+03_event_footprints/cell_footprints.csv,"case_id, row, col",Cell key; joins to 02_cells,,
+03_event_footprints/cell_footprints.csv,modis_burned,"1 if MODIS burned area marks the cell in the fire window (B03, B04 only)",0/1,MODIS MCD64A1 v6.1
+03_event_footprints/cell_footprints.csv,s1_water_during,"Share of radar observations that look like open water during the flood month (G15, G16 only)",0-1,Sentinel-1 RTC
+03_event_footprints/cell_footprints.csv,s1_vv_during_db,"Median VV backscatter during the flood month (G15, G16 only)",dB,Sentinel-1 RTC
+03_event_footprints/cell_footprints.csv,in_footprint,1 if the cell is inside the independent event footprint,0/1,
+03_event_footprints/cell_footprints.csv,footprint_rule,Rule that defines the footprint at this site,,
+04_model_outputs/cell_predictions.csv.gz,"case_id, row, col, cell_index",Cell key and row order,,Related research article
+04_model_outputs/cell_predictions.csv.gz,fold,"Spatial cross-validation fold (4 km blocks, 5 folds)",0-4,Related research article
+04_model_outputs/cell_predictions.csv.gz,p_oof,"Out-of-fold XGBoost probability of loss (nested, 1 km-buffered spatial CV)",0-1,Related research article
+04_model_outputs/cell_predictions.csv.gz,p_cal,p_oof after isotonic calibration on the training folds,0-1,Related research article
+04_model_outputs/cell_predictions.csv.gz,tau,F1-optimal threshold chosen inside the training folds,0-1,Related research article
+04_model_outputs/cell_predictions.csv.gz,tau_cal,Threshold on the calibrated scale,0-1,Related research article
+04_model_outputs/cell_predictions.csv.gz,loss_frac_if_lost,Mean loss_frac of lost cells in the training folds (r1),0-1,Related research article
+04_model_outputs/cell_predictions.csv.gz,loss_frac_if_kept,Mean loss_frac of kept cells in the training folds (r0),0-1,Related research article
+04_model_outputs/cell_predictions.csv.gz,p_loso,Leave-one-site-out XGBoost probability (trained on the other 15 sites),0-1,Related research article
+04_model_outputs/cell_predictions.csv.gz,carbon_ev_raw_t,"Expected carbon lost, S x (p r1 + (1-p) r0) with raw p",t C,Related research article
+04_model_outputs/cell_predictions.csv.gz,carbon_ev_cal_t,Same with calibrated p,t C,Related research article
+04_model_outputs/cell_predictions.csv.gz,carbon_ev_cal_group_t,"Same with r1, r0 by carbon group and biomass tercile",t C,Related research article
+04_model_outputs/cell_predictions.csv.gz,carbon_const_prev_t,Baseline: S x mean training loss_frac,t C,Related research article
+04_model_outputs/cell_predictions.csv.gz,carbon_direct_frac_t,Baseline: S x directly regressed loss fraction (XGBoost regressor),t C,Related research article
+04_model_outputs/cell_predictions.csv.gz,carbon_hard_class_t,"Baseline: S x r1 if p >= tau, else 0",t C,Related research article
+05_results/attribution_results.csv,"case_id, name, carbon_group",Site,,Related research article
+05_results/attribution_results.csv,box_ratio,Event-year Hansen loss in the box / expected loss from the median of the 5 preceding years,ratio,Related research article
+05_results/attribution_results.csv,"box_ratio_p05, box_ratio_p95","5th and 95th percentiles (4,000 bootstrap draws of the background years)",ratio,Related research article
+05_results/attribution_results.csv,"box_af, box_af_p05, box_af_p95",Box-level attributable fraction 1 - expected/observed and its interval,fraction,Related research article
+05_results/attribution_results.csv,did_ratio,Difference-in-differences ratio: (event loss / pre-event clearing) inside the footprint over the same outside it,ratio,Related research article
+05_results/attribution_results.csv,"did_ratio_p05, did_ratio_p95",5th and 95th percentiles (500 bootstrap resamples of 4 km blocks),ratio,Related research article
+05_results/attribution_results.csv,footprint_af,"Attributable share of footprint loss, 1 - 1/did_ratio",fraction,Related research article
+05_results/attribution_results.csv,attributable,1 if the lower bound of the interval exceeds 1 (DiD; box ratio for B12),0/1,Related research article
+05_results/models12_nested.csv,(all),"model, auc, ap, f1, prec, rec, mcc, sec: 12 classifiers on a site-stratified 100,000-cell sample, nested 1 km-buffered spatial CV (ROC-AUC, PR-AUC, F1, precision, recall, MCC, seconds)",,Related research article
+05_results/loso_full.csv,(all),"Leave-one-site-out XGBoost scores per site: cells, lost cells, threshold, ROC-AUC, PR-AUC, F1, precision, recall, MCC, balanced accuracy, prevalence, predicted lost share",,Related research article
+05_results/block_sensitivity.csv,(all),"Detection scores for other block sizes and buffers (block_km, buffer_km)",,Related research article
+05_results/label_sensitivity.csv,(all),"Detection scores when the loss label threshold is 5%, 10%, 25% or 50% of the cell forest (threshold column)",,Related research article
+05_results/mechanism_recall_loso.csv,(all),"Mechanism classifier (Kept, Clearing, Burn event, Break event) leave-one-site-out recall per site and class, and the share sent to Clearing or Kept",,Related research article
+05_results/mechanism_scores.json,(all),"Mechanism classifier macro-F1, recall and confusion matrices, with and without place features, block CV and leave-one-site-out",,Related research article
+05_results/transport_sensitivity.csv,(all),"Carbon transport scenario (ERA5 winds): plume centre distance, bearing, 95% reach, column increase per 10 kt, and the varied parameters",,Related research article
+06_timeseries/hansen_loss_by_year.csv,"case_id, year, loss_ha",Tree-cover loss per year 2001-2024 in each study box (forest = tree cover 2000 >= 30%),ha,Hansen GFC v1.12
+06_timeseries/weather_nasa_power_daily.csv,(all),"Daily rain, mean and maximum temperature, humidity, wind and root-zone soil wetness at each site, 2015-2024","mm, degC, %, m/s, 0-1",NASA POWER
+06_timeseries/weather_era5_daily.csv,(all),"Daily ERA5 precipitation, temperature, wind, gusts, dominant wind direction and FAO reference evapotranspiration around the event windows of sites B01-B12","mm, degC, km/h, degrees",ERA5 via Open-Meteo
+07_hazard_records/*.csv,(all),"Official hazard records linked to each site: NOAA NCEI earthquakes, tsunamis, volcanic eruptions and a merged record table; USGS aftershocks. Columns as published by the source",,"NOAA NCEI, USGS"
+08_reference_values/recorded_benchmarks.csv,(all),"Numbers others recorded about the events (landslide counts, deaths, flood duration, carbon), with source and link",,Literature and agency reports
+08_reference_values/methods_and_references.csv,(all),"Earlier methods for measuring forest damage and carbon, with reference and link",,Literature
+09_supplement/S1a_sites_windows_scenes.csv,(all),"S1: site windows, composite dates, median Sentinel-2 scenes and clear observations, Sentinel-1 observations, share of cells without optical data",,Related research article
+09_supplement/S1b_input_products.csv,(all),"S1: input datasets with provider, version, access point and URL",,Related research article
+09_supplement/S1c_model_settings.csv,(all),"S1: fixed model hyperparameters, cross-validation and bootstrap settings",,Related research article
+09_supplement/S2_leave_one_site_out.csv,(all),S2: leave-one-site-out XGBoost scores per site (same as 05_results/loso_full.csv),,Related research article
+09_supplement/S3_footprint_sensitivity.csv,(all),"S3: footprint cells and DiD ratio with footprint radii and thresholds halved, as used, and doubled",,Related research article
+09_supplement/S4_block_buffer_label_sensitivity.csv,(all),"S4: detection scores for 2-16 km blocks, 0-2 km buffers and label thresholds 0.05-0.50",,Related research article
+09_supplement/S5_carbon_fate_sensitivity.csv,(all),"S5: share of lost carbon released by year 0, 1, 10 and 30 for burned and broken stands under different soil respiration rates",,Related research article
+09_supplement/S6_transport_sensitivity.csv,(all),"S6: 72-hour OKI transport scenario: plume centre distance, bearing, reach and column increase under varied parameters",,Related research article

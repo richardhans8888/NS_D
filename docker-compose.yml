@@ -1,0 +1,46 @@
+# NusaCarbon: two containers, each on its own port.
+#   api  FastAPI + Earth Engine            http://localhost:8081   (API_PORT)
+#   web  React app served by nginx         http://localhost:8082   (WEB_PORT)  <- open this one
+# The web container forwards /api to the api container, so one address serves the whole app.
+#
+#   cp .env.example .env            fill in EE_PROJECT (and the Google sign-in keys if you use them)
+#   cp <earth-engine-key>.json secrets/ee-key.json
+#   docker compose up -d --build    then open http://localhost:8082
+#   docker compose logs -f api      to watch the API
+#
+# Ports on this computer come from docker-compose.override.yml (used automatically). On the campus server:
+#   docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build   (tunnel network, no published ports)
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        WITH_ML: ${WITH_ML:-0}
+    image: nusacarbon-api
+    container_name: nusacarbon-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8081"
+      EE_SERVICE_ACCOUNT_KEY: /secrets/ee-key.json
+    volumes:
+      - ./secrets/ee-key.json:/secrets/ee-key.json:ro
+      - nusacarbon-data:/app/backend/data          # the SQLite database (users, projects, runs) when DATABASE_URL is empty
+      - nusacarbon-cache:/app/backend/.cache       # Earth Engine results, so a restart does not recompute them
+      - nusacarbon-outputs:/app/outputs
+
+  web:
+    build: ./frontend
+    image: nusacarbon-web
+    container_name: nusacarbon-web
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: api:8081
+    depends_on:
+      - api
+
+volumes:
+  nusacarbon-data:
+  nusacarbon-cache:
+  nusacarbon-outputs:

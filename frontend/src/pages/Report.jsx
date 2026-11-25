@@ -1,21 +1,41 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Printer, ArrowLeft, Download } from 'lucide-react'
-import { get } from '../api'
+import { Printer, ArrowLeft, Download, ShieldCheck } from 'lucide-react'
+import { get, post } from '../api'
 import { useAuth } from '../auth'
 import { coord, dateLong, ha, num } from '../format'
 import { Brand, PolygonThumb } from '../components/ui'
+import SealRings from '../components/SealRings'
+import EconomicSection, { economics, rp, PRICES } from './report/Economics'
 
 /* Carbon stock verification report.
    Structure follows a VCS verification report (introduction, process, findings, quantification,
    conclusion, appendices with findings and the unit register), written for print on A4. */
 
 const GREEN = new Set(['forest', 'mangrove', 'vegetated'])
-const CF = 0.47, C2 = 44 / 12, RS = 0.37
+const CF = 0.47, C2 = 44 / 12, RS = 0.25     // same constants as the backend (app/constants.py)
 const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`)
 const t1 = (v) => (v == null ? '—' : num(v, 1))
 const sign = (v) => (v == null || Number.isNaN(v) ? '—' : `${v >= 0 ? '+' : ''}${v}`)
 const dpct = (a, b) => (a == null || !b ? null : Math.round((100 * (a - b)) / b))
+
+/* ---------------------------------------------------------------- GHG disclosure (ISO 14064-1 Annex D, ISO 14067) */
+// IPCC 2006 Vol. 4 Table 2.5, tropical forest (g per kg dry matter burned); IPCC AR6 GWP100 (biogenic CH4 27.0, N2O 273)
+const EF = { co2: 1580, ch4: 6.8, n2o: 0.20 }, GWP = { ch4: 27.0, n2o: 273 }
+const NATURAL = new Set(['fire', 'volcano', 'earthquake', 'flood', 'landslide', 'storm', 'cyclone', 'tsunami', 'drought', 'haze', 'eruption'])
+
+function ghgSplit(f) {
+  const t = f?.totals
+  if (!t) return null
+  const dm = (t.burned_t || 0) / (CF * C2)                       // dry matter burned (t)
+  const ch4 = dm * EF.ch4 / 1000, n2o = dm * EF.n2o / 1000
+  const co2Fire = Math.max(0, (CF * dm - ch4 * 12 / 16) * C2)      // all other carbon ends as CO2 (CO oxidises within weeks)
+  const decay1 = Math.max(0, (t.air_1y_t || 0) - (t.burned_t || 0))
+  const decayLater = Math.max(0, (t.air_30y_t || 0) - (t.air_1y_t || 0))
+  const y1 = co2Fire + ch4 * GWP.ch4 + n2o * GWP.n2o + decay1
+  return { dm, ch4, n2o, co2Fire, decay1, decayLater, y1, total: y1 + decayLater,
+           nonCo2Share: dm ? (ch4 * GWP.ch4 + n2o * GWP.n2o) / (co2Fire + ch4 * GWP.ch4 + n2o * GWP.n2o) : 0 }
+}
 
 /* ---------------------------------------------------------------- charts (print-safe SVG) */
 function Histogram({ bins }) {
@@ -128,8 +148,8 @@ function buildFindings(p, r) {
     desc: `The title ${land.certType ? land.certType.split('·')[0].trim() + ' ' : ''}${land.certificate} was recorded but not inspected. The project proponent shall provide a copy of the title and its boundary map so that the mapped boundary can be checked against it.` })
   if (d.verdict === 'possible_loss') F.push({ t: 'CL', title: 'Possible loss of forest', ref: 'Section 5.1, disturbance screening',
     desc: `${d.title}. ${d.message || ''} The project proponent shall explain the cause of the change, with field photographs or very-high-resolution imagery, before any carbon is credited.` })
-  if (r.change?.affected?.area_ha > 0) F.push({ t: 'CL', title: 'Land affected between the two observation windows', ref: 'Section 5.2, before / after comparison',
-    desc: `${r.change.headline}. These parts hold ${num(r.change.affected.co2e_t)} tCO₂e of stock. The project proponent shall state whether this is a natural disturbance, a management activity or a mapping artefact.` })
+  if (r.change?.affected?.area_ha > 0) F.push({ t: 'CL', title: 'Land affected between the two observation windows', ref: 'Section 5.2, before / after comparison; Section 6.1',
+    desc: `${r.change.headline}. These parts hold ${num(r.change.affected.co2e_t)} tCO₂e of stock. The project proponent shall state whether this is a natural disturbance, a management activity or a mapping artefact. The answer decides whether the emissions in Section 6 may be reported as non-anthropogenic biogenic emissions (ISO 14064-1:2018, 3.3.7).` })
   const crops = (r.plantation?.types || []).filter(COMMODITY)
   if (crops.length) F.push({ t: 'CL', title: 'Commodity plantations inside the boundary', ref: 'Section 3.3, vegetation type',
     desc: `Commodity crops (${crops.map((t) => `${t.label.toLowerCase()} ${t.pct}%`).join(', ')}) were detected. The project proponent shall confirm the land-use history and that these areas meet the eligibility rules of the reference standard.` })
@@ -141,6 +161,10 @@ function buildFindings(p, r) {
     desc: 'The analysis shall be repeated at least once a year, and after any disaster that affects the area, with the same parameters, so that a continuous monitoring record exists for each verification.' })
   if ((c.rel_ci90_pct ?? 0) > 10) F.push({ t: 'FAR', title: 'Uncertainty above 10%', ref: 'Section 4.5, uncertainty',
     desc: `The 90% confidence interval is ±${c.rel_ci90_pct}%. Field plots or more GEDI months shall be added to bring it below 10%; until then the conservative estimate shall be used.` })
+  if (r.change?.affected?.area_ha > 0) F.push({ t: 'FAR', title: 'Attribution of disturbance emissions', ref: 'Section 6.2; ISO 14064-1:2018, Annex D',
+    desc: 'The emissions in Section 6 count all carbon lost inside the affected land, so they are an upper bound. Before they enter a GHG inventory or product footprint, the attribution test (event footprint against the rest of the area and the pre-event trend) shall be run, so that only the share caused by the event is reported as non-anthropogenic.' })
+  if ((r.change?.classes || []).some((x) => x.key === 'recovering' && x.area_ha > 0)) F.push({ t: 'FAR', title: 'Removals from regrowth', ref: 'Section 6.3, removals',
+    desc: 'Parts of the area show recovery, but removals are reported as zero. Regrowth shall be measured in the next monitoring period (repeat lidar or field plots) and reported as biogenic removals, separately from emissions.' })
   const cnt = {}
   return F.map((f) => ({ ...f, no: `${f.t} ${(cnt[f.t] = (cnt[f.t] || 0) + 1)}` }))
 }
@@ -166,7 +190,17 @@ export default function Report() {
   const { id } = useParams()
   const { user } = useAuth()
   const [p, setP] = useState(null)
+  const [seal, setSeal] = useState(null)
   useEffect(() => { get(`/api/projects/${id}`).then(setP) }, [id])
+  useEffect(() => { if (p?.latest) get(`/api/projects/${id}/seal?rid=${p.latest.id}`).then(setSeal).catch(() => setSeal(null)) }, [p?.latest?.id])
+  const [flow, setFlow] = useState(undefined)          // undefined loading · null not available
+  useEffect(() => {
+    const ch = p?.latest?.results?.change
+    if (!ch) { if (p) setFlow(null); return }
+    const slim = { windows: ch.windows, indices: ch.indices, patches: (ch.patches || []).map(({ geometry: _g, ...x }) => x) }
+    post('/api/carbonflow', { geometry: p.latest.geometry || p.geometry, change: slim, event: p.settings?.event || ch.windows?.event || null, scenario: {} })
+      .then((f) => setFlow(f?.ok ? f : null)).catch(() => setFlow(null))
+  }, [p?.latest?.id])
   useEffect(() => { if (p) document.title = `Verification report · ${p.name}`; return () => { document.title = 'NusaCarbon Private Technologies' } }, [p])
   if (!p) return null
   if (!p.latest) return <div className="page"><div className="card empty"><h3>No analysis yet</h3><p>Run an analysis on this project first.</p><Link to={`/analyze/${id}`} className="btn btn-primary">Open project</Link></div></div>
@@ -194,6 +228,11 @@ export default function Report() {
   const k = c.constants || {}
   const titleArea = land.area_ha != null ? sign(dpct(r.area_ha, land.area_ha)) : null
   const pdName = p.name.replace(/["\\]/g, '')
+  const ev = p.settings?.event || r.change?.windows?.event || null
+  const natural = !!(ev && NATURAL.has(String(ev.type || '').toLowerCase()))
+  const ghg = flow ? ghgSplit(flow) : null
+  const recovering = (r.change?.classes || []).find((x) => x.key === 'recovering' && x.area_ha > 0)
+  const econ = economics({ r, c, g, d, cons, ghg, flow, runId: run.id })
 
   const outline = [
     ['1', 'Introduction', ['Objective', 'Scope and criteria', 'Level of assurance', 'Summary description of the project']],
@@ -201,9 +240,11 @@ export default function Report() {
     ['3', 'Project boundary and eligibility', ['Project boundary', 'Land cover and eligible area', 'Vegetation and plantation type', 'Land tenure and legal status']],
     ['4', 'Quantification of carbon stock', ['Data and parameters', 'Carbon stock by land-cover class', 'Distribution of biomass measurements', 'Carbon pools', 'Uncertainty and confidence', 'Conservative estimate', 'Independent cross-checks']],
     ['5', 'Disturbance and permanence', ['Disturbance screening', 'Before / after comparison', 'Time series', 'Natural risk indicators']],
-    ['6', 'Site conditions', ['Soil', 'Canopy structure and terrain']],
-    ['7', 'Conformance with the reference standard', ['Requirements', 'Methodology deviations']],
-    ['8', 'Verification conclusion', []],
+    ['6', 'GHG disclosure: natural-disaster emissions', ['Attribution', 'Emissions by gas and period', 'Removals and uncertainty']],
+    ['7', 'Site conditions', ['Soil', 'Canopy structure and terrain']],
+    ['8', 'Conformance with the reference standard', ['Requirements', 'Methodology deviations']],
+    ['9', 'Economic assessment and risk mitigation', ['From satellite evidence to an economic decision', 'Valuation basis', 'Value of the carbon stock', 'Economic cost of the disturbance', 'Value at risk', 'Sensitivity analysis', 'Economic risk register', 'Mitigation measures and instruments', 'Economic monitoring indicators', 'Limitations']],
+    ['10', 'Verification conclusion', []],
   ]
   const apps = ['Findings', 'Register of green units', 'Processing record', 'Monitoring plan and sign-off']
 
@@ -218,7 +259,8 @@ export default function Report() {
 
       <div className="rpt-bar no-print">
         <Link to={`/analyze/${id}`} className="btn btn-ghost btn-sm"><ArrowLeft size={14} /> Back to analysis</Link>
-        <span className="faint" style={{ fontSize: 12 }}>{docId} · {F.length} findings</span>
+        <span className="faint" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 10 }}>{docId} · {F.length} findings
+          {seal && <a className="seal-chip" href={seal.url} target="_blank" rel="noreferrer" title="Open the public verification page"><ShieldCheck size={13} /> Sealed {seal.code}</a>}</span>
         <div style={{ display: 'flex', gap: 8 }}>
           {['csv', 'geojson', 'json'].map((f) => <a key={f} className="btn btn-ghost btn-sm" href={`/api/projects/${id}/export?fmt=${f}`}><Download size={13} /> {f.toUpperCase()}</a>)}
           <button className="btn btn-primary btn-sm" onClick={() => window.print()}><Printer size={14} /> Print / save PDF</button>
@@ -255,6 +297,14 @@ export default function Report() {
           </div>
         </div>
 
+        {seal && (
+          <div className="cv-seal">
+            <SealRings hash={seal.hash} size={58} />
+            <div><span>Digital seal · SHA-256</span><b>{seal.code}</b>
+              <small>Fingerprint of the boundary, satellite data, every result and the code version. Scan to check that this report is unchanged.</small></div>
+            {seal.qr_svg && <div className="cv-qr" dangerouslySetInnerHTML={{ __html: seal.qr_svg }} />}
+          </div>
+        )}
         <table className="cv-meta"><tbody>
           <tr><td>Prepared for</td><td>{owner}</td><td>Date of issue</td><td>{today}</td></tr>
           <tr><td>Prepared by</td><td>{preparer}{user?.organization ? `, ${user.organization}` : ''}</td><td>Analysis run</td><td>{dateLong(run.created_at)} · {run.id}</td></tr>
@@ -315,7 +365,7 @@ export default function Report() {
         <ul className="rv-list">
           <li>The project boundary as recorded on the NusaCarbon platform ({r.vertices} vertices, {ha(r.area_ha)} ha).</li>
           <li>The reference standard selected by the project proponent: {std}.</li>
-          <li>Default factors of the IPCC 2006 Guidelines for National Greenhouse Gas Inventories, Volume 4 (carbon fraction, root-to-shoot ratio).</li>
+          <li>Default factors of the IPCC 2006 Guidelines for National Greenhouse Gas Inventories, Volume 4 (carbon fraction, combustion factor) and the forest root-to-shoot ratio of Huang et al. 2021.</li>
           <li>Natural-risk indicators relevant to the VCS AFOLU Non-Permanence Risk Tool (fire, loss of tree cover, disturbance).</li>
           <li>The NusaCarbon remote-sensing method, code version {prov.code_version || '—'}, with all parameters listed in Section 4.1.</li>
           <li>Confirmation that the information presented is complete, consistent, transparent and free of material error, as far as remote evidence allows.</li>
@@ -501,8 +551,8 @@ export default function Report() {
           value={`${prov.analysis_scale_m ?? '—'} m`} equip="Earth Engine" qaqc="Same grid for all layers of a run" purpose="Pixel size of land cover and units" calc="Rule by area" steps="Confirmed in the run record (Appendix 3)." />
         <Param id="Umin" unit="ha" desc="Minimum size of an outlined green unit" source="NusaCarbon method" method="Connected green pixels; smaller fragments are counted in area but not outlined"
           value="0.05 ha" equip="Earth Engine" qaqc="All units listed in Appendix 2" purpose="Register of green units" calc="Threshold" steps="Unit areas summed and compared with the green area." />
-        <Param id="R" unit="t root / t shoot" desc="Root-to-shoot ratio for indicative below-ground biomass" source="IPCC 2006 Guidelines, Vol. 4 (tropical rainforest)"
-          method="Default value" freq="Fixed" value={RS} equip="Not applicable" qaqc="Not included in the reported total" purpose="Indicative below-ground carbon (Section 4.4)" calc="Default"
+        <Param id="R" unit="t root / t shoot" desc="Root-to-shoot ratio for indicative below-ground biomass" source="Huang et al. 2021, global forest mean (± 0.10); the same ratio is used throughout NusaCarbon"
+          method="Default value" freq="Fixed" value={c.constants?.root_shoot ?? RS} equip="Not applicable" qaqc="Not included in the reported total" purpose="Indicative below-ground carbon (Section 4.4)" calc="Default"
           steps="Reported separately so the total stays conservative." />
         <Param id="SOC" unit="t C/ha" desc="Soil organic carbon stock, 0–30 cm" source="SoilGrids 2.0 (250 m)" method="Mean over the project area"
           value={`${r.soil?.ocs_0_30_t_ha ?? '—'} t C/ha`} equip="Global soil model" qaqc="Not included in the reported total" purpose="Indicative soil carbon (Section 4.4)" calc="Measurement (modelled)"
@@ -686,10 +736,59 @@ export default function Report() {
         )}
       </Page>
 
-      {/* ================= 6 site, 7 conformance */}
+      {/* ================= 6 GHG disclosure */}
       <Page>
-        <H1 n="6">Site conditions</H1>
-        <H2 n="6.1">Soil</H2>
+        <H1 n="6">GHG disclosure: natural-disaster emissions</H1>
+        <p>ISO 14064-1:2018 calls emissions "from biogenic material caused by natural disasters (e.g. wildfire or infestation by insects)" non-anthropogenic biogenic GHG emissions (3.3.7) and requires biogenic emissions to be quantified and reported separately (Annex D). ISO 14067:2018 likewise keeps biogenic emissions apart. This section reports them on their own line, so they can go into the client's inventory or product footprint without being mixed with operational emissions.</p>
+        <H2 n="6.1">Attribution</H2>
+        {!r.change ? <p>No before / after comparison was part of this run, so no disturbance emissions are reported for this period.</p> : (
+          <>
+            <table className="rv-t rv-kv"><tbody>
+              <tr><td>Comparison</td><td>Before {r.change.windows.before.start} → {r.change.windows.before.end}; after {r.change.windows.after.start} → {r.change.windows.after.end}</td></tr>
+              <tr><td>Linked event</td><td>{ev ? `${ev.title || ev.type} (${ev.type}${ev.time ? ', ' + String(ev.time).slice(0, 10) : ''})` : 'None: same season, previous year against now'}</td></tr>
+              <tr><td>Reported as</td><td><b>{natural ? 'Non-anthropogenic biogenic emissions (natural disaster)' : 'Unattributed biogenic emissions'}</b></td></tr>
+              <tr><td>Affected land</td><td>{ha(r.change.affected.area_ha)} ha ({r.change.affected.pct_of_area}% of the area)</td></tr>
+            </tbody></table>
+            <p className="fine">{natural
+              ? 'Losses inside the affected land are attributed to the linked natural event. Ordinary clearing in the same window is not separated pixel by pixel, so the amounts below are an upper bound until the attribution test (event footprint against the rest of the area and the pre-event trend) is run for this project.'
+              : 'The change is not linked to a recorded natural disaster. It may be natural or human-caused, so it is reported separately but must not be filed as non-anthropogenic until a cause is confirmed (clarification request in Appendix 1).'}</p>
+          </>
+        )}
+        <H2 n="6.2">Emissions by gas and period</H2>
+        {flow === undefined ? <p className="fine">Calculating the carbon flow…</p> : !ghg ? <p>{r.change ? 'The carbon flow could not be calculated for this run.' : 'Nothing to report.'}</p> : (
+          <>
+            <Cap>Table 18. Biogenic GHG emissions from the disturbance, reported separately</Cap>
+            <table className="rv-t"><thead><tr><th>Source</th><th>Gas</th><th className="r">Mass (t)</th><th className="r">GWP100</th><th className="r">tCO₂e</th><th>When</th></tr></thead><tbody>
+              <tr><td>Fire: burned biomass</td><td>CO₂</td><td className="r">{num(ghg.co2Fire)}</td><td className="r">1</td><td className="r">{num(ghg.co2Fire)}</td><td>Days (year 1)</td></tr>
+              <tr><td>Fire: burned biomass</td><td>CH₄</td><td className="r">{num(ghg.ch4, 1)}</td><td className="r">{GWP.ch4}</td><td className="r">{num(ghg.ch4 * GWP.ch4)}</td><td>Days (year 1)</td></tr>
+              <tr><td>Fire: burned biomass</td><td>N₂O</td><td className="r">{num(ghg.n2o, 2)}</td><td className="r">{GWP.n2o}</td><td className="r">{num(ghg.n2o * GWP.n2o)}</td><td>Days (year 1)</td></tr>
+              <tr><td>Dead wood decaying</td><td>CO₂</td><td className="r">{num(ghg.decay1)}</td><td className="r">1</td><td className="r">{num(ghg.decay1)}</td><td>Year 1</td></tr>
+              <tr className="tot"><td colSpan={4}>In the reporting period (year 1)</td><td className="r">{num(ghg.y1)}</td><td /></tr>
+              <tr><td>Dead wood decaying</td><td>CO₂</td><td className="r">{num(ghg.decayLater)}</td><td className="r">1</td><td className="r">{num(ghg.decayLater)}</td><td>Years 2–30</td></tr>
+              <tr className="tot"><td colSpan={4}>Committed over 30 years</td><td className="r">{num(ghg.total)}</td><td /></tr>
+            </tbody></table>
+            <p className="fine">Fire: FORMIND mortality weighted by tree size, IPCC combustion factor 0.32 of the killed trees' above-ground biomass ({num(ghg.dm)} t dry matter burned). CH₄ and N₂O from IPCC 2006 emission factors for tropical forest ({EF.ch4} and {EF.n2o} g per kg); they make up {Math.round(100 * ghg.nonCo2Share)}% of the fire's CO₂e. Decay at {num(flow.decay.aet_mm)} mm AET (k = {flow.decay.k_per_year} per year), 70% to the air. No fossil emissions are included.</p>
+            <Cap>Table 19. Carbon by type of disturbance (tCO₂e)</Cap>
+            <table className="rv-t"><thead><tr><th>Class</th><th className="r">Area (ha)</th><th className="r">Stock</th><th className="r">Killed</th><th className="r">Burned</th><th className="r">Air, year 1</th><th className="r">Air, 30 years</th></tr></thead><tbody>
+              {flow.classes.map((x) => <tr key={x.key}><td><i className="sw" style={{ background: x.color }} />{x.label}</td><td className="r">{ha(x.area_ha)}</td><td className="r">{num(x.stock_t)}</td><td className="r">{num(x.killed_t)}</td><td className="r">{num(x.burned_t)}</td><td className="r">{num(x.air_1y_t)}</td><td className="r">{num(x.air_30y_t)}</td></tr>)}
+            </tbody></table>
+          </>
+        )}
+        <H2 n="6.3">Removals and uncertainty</H2>
+        <Cap>Table 20. Removals and uncertainty</Cap>
+        <table className="rv-t rv-kv"><tbody>
+          <tr><td>Removals (regrowth)</td><td>{recovering ? `${ha(recovering.area_ha)} ha shows recovery; removals are not yet quantified and are reported as zero` : 'Not quantified; reported as zero'}</td></tr>
+          <tr><td>Stock uncertainty</td><td>±{c.rel_ci90_pct ?? '—'}% at 90% (Section 4.5), carried into every amount above</td></tr>
+          <tr><td>Emission range, 10 years</td><td>{flow?.ranges?.air_10y_t ? `${num(flow.ranges.air_10y_t[0])} – ${num(flow.ranges.air_10y_t[1])} tCO₂e (combustion 0.20–0.45, AET ±20%)` : '—'}</td></tr>
+          <tr><td>Emission factors</td><td>CO₂ {EF.co2} ± 90, CH₄ {EF.ch4} ± 2.0 g/kg (IPCC 2006)</td></tr>
+          <tr><td>GWP basis</td><td>IPCC AR6, 100 years</td></tr>
+        </tbody></table>
+      </Page>
+
+      {/* ================= 7 site, 8 conformance */}
+      <Page>
+        <H1 n="7">Site conditions</H1>
+        <H2 n="7.1">Soil</H2>
         <div className="rv-two">
           <table className="rv-t"><thead><tr><th>Soil depth</th><th className="r">Organic carbon (g/kg)</th></tr></thead><tbody>
             {(r.soil?.soc_profile || []).map((x) => <tr key={x.depth}><td>{x.depth}</td><td className="r">{x.soc_g_kg ?? '—'}</td></tr>)}
@@ -701,7 +800,7 @@ export default function Report() {
           </tbody></table>
         </div>
         <p className="fine">{r.soil?.source}</p>
-        <H2 n="6.2">Canopy structure and terrain</H2>
+        <H2 n="7.2">Canopy structure and terrain</H2>
         <table className="rv-t rv-kv"><tbody>
           <tr><td>Canopy height</td><td>{r.canopy ? `${r.canopy.mean_m} m mean · ${r.canopy.p90_m} m (90th percentile)` : '—'}</td></tr>
           <tr><td>Elevation</td><td>{r.terrain?.elev_min != null ? `${Math.round(r.terrain.elev_min)}–${Math.round(r.terrain.elev_max)} m (mean ${Math.round(r.terrain.elev_mean)} m)` : '—'}</td></tr>
@@ -709,10 +808,10 @@ export default function Report() {
         </tbody></table>
         <p className="fine">{r.canopy?.source || 'ETH Global Canopy Height 2020'} · {r.terrain?.source}</p>
 
-        <H1 n="7">Conformance with the reference standard</H1>
-        <H2 n="7.1">Requirements</H2>
-        <p>Reference standard: <b>{std}</b>. Table 18 shows what this verification provides and what an accredited body will additionally expect before credits can be issued.</p>
-        <Cap>Table 18. Conformance with the reference standard</Cap>
+        <H1 n="8">Conformance with the reference standard</H1>
+        <H2 n="8.1">Requirements</H2>
+        <p>Reference standard: <b>{std}</b>. Table 21 shows what this verification provides and what an accredited body will additionally expect before credits can be issued.</p>
+        <Cap>Table 21. Conformance with the reference standard</Cap>
         <table className="rv-t"><thead><tr><th>Requirement</th><th>Evidence in this report</th><th>Status</th><th>Still needed</th></tr></thead><tbody>
           {[
             ['Project boundary', `${r.vertices}-vertex boundary, ${ha(r.area_ha)} ha (3.1)`, 'done', 'Title map for comparison'],
@@ -725,15 +824,19 @@ export default function Report() {
             ['Leakage', 'Not assessed', 'gap', 'Activity-shifting and market leakage'],
             ['Non-permanence risk', 'Natural risk indicators (5.4)', 'part', 'Full risk assessment and buffer contribution'],
             ['Monitoring and records', `Logged run ${run.id.slice(0, 8)} (Appendix 3)`, 'done', 'Monitoring plan agreed with the proponent'],
+            ['Natural-disaster emissions reported separately (ISO 14064-1 Annex D)', r.change ? 'Section 6, by gas and period' : 'No disturbance this period', r.change ? (natural ? 'done' : 'part') : 'done', natural || !r.change ? 'Attribution test for this project' : 'Confirm the cause of the change'],
           ].map(([a, b, s, e]) => <tr key={a}><td>{a}</td><td>{b}</td><td><Status s={s} /></td><td className="fine">{e}</td></tr>)}
         </tbody></table>
-        <H2 n="7.2">Methodology deviations</H2>
+        <H2 n="8.2">Methodology deviations</H2>
         <p>The analysis followed the NusaCarbon method without deviation; all parameters are those in Section 4.1. Where the method differs from the reference standard (no field plots, above-ground pool only), the difference is recorded as a finding in Appendix 1 rather than as a deviation.</p>
       </Page>
 
-      {/* ================= 8 conclusion */}
+      {/* ================= 9 economic assessment */}
+      <EconomicSection r={r} c={c} g={g} d={d} cons={cons} ghg={ghg} flow={flow} natural={natural} ev={ev} runId={run.id} greenRows={greenRows} n="9" />
+
+      {/* ================= 10 conclusion */}
       <Page>
-        <H1 n="8">Verification conclusion</H1>
+        <H1 n="10">Verification conclusion</H1>
         <p>Based on the evidence reviewed, NusaCarbon concludes, at a limited level of assurance, that:</p>
         <ul className="rv-list">
           <li>The project boundary is valid and encloses {ha(r.area_ha)} ha.</li>
@@ -741,10 +844,12 @@ export default function Report() {
           <li>The carbon stock was quantified with the data and parameters in Section 4.1 and can be reproduced from run {run.id}.</li>
           <li>The above-ground carbon stock is {num(c.co2e_t)} tCO₂e, ±{c.rel_ci90_pct ?? '—'}% at 90% confidence, with an overall confidence of {conf.score}% ({String(conf.tier).toLowerCase()}).</li>
           <li>Disturbance screening: {(d.title || 'not assessed').toLowerCase()}{r.change ? `; ${ha(r.change.affected.area_ha)} ha changed between the two windows` : ''}.</li>
+          {ghg && <li>{natural ? 'Non-anthropogenic' : 'Unattributed'} biogenic emissions from the disturbance are reported separately (Section 6): {num(ghg.y1)} tCO₂e in the reporting period and {num(ghg.total)} tCO₂e committed over 30 years.</li>}
+          <li>At the IDXCarbon price the stock is worth {rp(c.co2e_t * PRICES[1].idr)} (conservative {rp(cons * PRICES[1].idr)}); the expected annual loss is {rp(econ.eal)} and the 1-in-20-year loss {rp(econ.mc.p95)} (Section 9).</li>
           <li>{F.length} findings remain open ({nT('CAR')} CAR, {nT('CL')} CL, {nT('FAR')} FAR). The CARs must be closed before an accredited body can verify emission reductions or removals.</li>
         </ul>
         <p>The above-ground carbon stock of the eligible area at the time of monitoring is:</p>
-        <Cap>Table 19. Verified above-ground carbon stock</Cap>
+        <Cap>Table 22. Verified above-ground carbon stock</Cap>
         <table className="rv-t rv-final"><thead><tr><th>Class</th><th className="r">Area (ha)</th><th className="r">Carbon stock (tCO₂e)</th><th className="r">90% interval (tCO₂e)</th><th className="r">Conservative (tCO₂e)</th></tr></thead><tbody>
           {greenRows.map((x) => <tr key={x.key}><td>{x.label}</td><td className="r">{ha(x.area_ha)}</td><td className="r">{num(x.co2e_t)}</td><td className="r">{num(x.co2e_t - x.co2e_ci90_t)} – {num(x.co2e_t + x.co2e_ci90_t)}</td><td className="r">{num(Math.max(0, x.co2e_t - x.co2e_ci90_t))}</td></tr>)}
           <tr className="tot"><td>Total</td><td className="r">{ha(g.area_ha)}</td><td className="r">{num(c.co2e_t)}</td><td className="r">{num(c.co2e_t - c.co2e_ci90_t)} – {num(c.co2e_t + c.co2e_ci90_t)}</td><td className="r">{num(cons)}</td></tr>
@@ -789,12 +894,14 @@ export default function Report() {
           <tr><td>Compute</td><td>{prov.engine || 'Google Earth Engine'}</td><td>Cloud project</td><td className="mono">{prov.ee_project || '—'}</td></tr>
           <tr><td>Software</td><td>{prov.code_version || '—'}</td><td>Earth Engine API</td><td>{prov.earthengine_api || '—'}</td></tr>
           <tr><td>Analysis grid</td><td>{prov.analysis_scale_m ?? '—'} m</td><td>Data mode</td><td>{r.simulated ? 'Simulated (development)' : 'Live Earth Engine data'}</td></tr>
+          {seal && <tr><td>Digital seal (SHA-256)</td><td colSpan={3} className="mono">{seal.hash}</td></tr>}
+          {seal && <tr><td>Verify at</td><td colSpan={3} className="mono">{seal.url}</td></tr>}
         </tbody></table>
-        <Cap>Table 20. Processing log</Cap>
+        <Cap>Table 23. Processing log</Cap>
         <table className="rv-t rv-long"><thead><tr><th>#</th><th>Step</th><th className="r">Start (s)</th><th className="r">Duration (s)</th><th>Result</th></tr></thead><tbody>
           {steps.map((s, i) => <tr key={i}><td>{i + 1}</td><td>{s.label}</td><td className="r">{s.start_s ?? '—'}</td><td className="r">{s.seconds ?? '—'}</td><td className="fine">{s.detail || '—'}</td></tr>)}
         </tbody></table>
-        <Cap>Table 21. Thresholds</Cap>
+        <Cap>Table 24. Thresholds</Cap>
         <table className="rv-t"><thead><tr><th>Threshold</th><th className="r">Value</th></tr></thead><tbody>
           <tr><td>Cloud Score+ clear pixel</td><td className="r">≥ 0.6</td></tr>
           <tr><td>Natural forest probability</td><td className="r">≥ {prov.thresholds?.natural_forest_probability ?? 0.52}</td></tr>
@@ -814,7 +921,7 @@ export default function Report() {
       <Page>
         <h2 className="rv-h1 app" id="a4"><span>Appendix 4</span>Monitoring plan and sign-off</h2>
         <p>The parameters below should be monitored in each period so that successive verifications are comparable.</p>
-        <Cap>Table 22. Monitoring plan</Cap>
+        <Cap>Table 25. Monitoring plan</Cap>
         <table className="rv-t"><thead><tr><th>Parameter</th><th>Method</th><th>Frequency</th><th>Responsible</th></tr></thead><tbody>
           {[
             ['Project boundary (A)', 'Boundary file on the platform; title map', 'Each verification', 'Project proponent'],
@@ -824,6 +931,7 @@ export default function Report() {
             ['Disturbance', 'Optical and radar screening, Section 5', 'Quarterly and after any disaster', 'NusaCarbon'],
             ['Fire', 'Active-fire detections, burn severity', 'Continuous', 'NusaCarbon'],
             ['Tree-cover loss', 'Hansen loss and before / after comparison', 'Yearly', 'NusaCarbon'],
+            ['Economic risk position', 'Valuation, value at risk and risk register, Section 9', 'Each verification; prices monthly', 'NusaCarbon and proponent'],
           ].map(([a, b, fq, e]) => <tr key={a}><td>{a}</td><td className="fine">{b}</td><td>{fq}</td><td>{e}</td></tr>)}
         </tbody></table>
         <h3 className="rv-h2">Document history</h3>

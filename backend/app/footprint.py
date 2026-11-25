@@ -20,7 +20,9 @@ actually observed, and then splits the carbon in it into the pools it is moving 
   landslide    risk             forest on slopes >= 25 deg near the report
   haze         smoke            Sentinel-5P absorbing aerosol index + carbon monoxide
 
-Carbon in each zone: GEDI L4B above-ground biomass (1 km mean) on ESA WorldCover trees and mangroves, x 0.47, x 44/12.
+Carbon in each zone: GEDI L4B above-ground biomass (1 km mean) on ESA WorldCover vegetation, x 0.47, x 44/12
+(the same classes as the live feed's 'carbon in zone'). Fire: biomass-weighted FORMIND mortality, IPCC combustion 0.32,
+dead wood decaying at the site's AET (same climate and pools as the carbon flow).
 Its fate follows app/allometry.py: fire = IPCC eq. 2.27 now + dead-wood decay later (FORMIND); killed but unburned
 trees = dead-wood decay; ash, haze, cloud = apparent loss only.
 """
@@ -35,10 +37,11 @@ import requests
 
 from . import allometry as A, config, datasets as D
 
-CO2_PER_C = 44 / 12
-G_EF_CO2 = 1.58             # t CO2 per t dry matter burned (IPCC 2019 Refinement, Table 2.5, tropical forest)
-COMBUSTION = 0.32           # fraction of fuel actually burned, primary tropical forest (IPCC 2006, Table 2.6)
-MEAN_D_CM = 30.0            # typical canopy tree for the FORMIND fire-mortality curve
+from .constants import CO2_PER_C, COMBUSTION, CO2E_PER_T_BIOMASS, WC_TREES, WC_VEGETATION   # one set of constants
+
+# Carbon is counted on a carbon basis everywhere (biomass x 0.47 x 44/12), so "now" + "later" always add up to what was
+# killed. The IPCC emission factor (1.58 t CO2 per t burned) leaves out the carbon emitted as CO and CH4, which
+# becomes CO2 in the air within weeks to years; using it here made the fire's carbon not balance.
 VOLCANO_KM = {"IV": 7.0, "III": 4.0, "II": 2.0, "I": 0.0}
 S5P_CO = "COPERNICUS/S5P/NRTI/L3_CO"
 S5P_SO2 = "COPERNICUS/S5P/NRTI/L3_SO2"
@@ -170,13 +173,25 @@ def _tile(img, vis) -> str:
 
 
 def _carbon_image():
+    """Area, tree area and above-ground biomass. Biomass is counted on all vegetated land (same classes as the live
+    feed's 'carbon in zone'), so the two always agree; 'forest_ha' is tree cover and mangrove only."""
     ee = _ee()
     wc = ee.ImageCollection(D.WORLDCOVER).first().select("Map")
-    tree = wc.eq(10).Or(wc.eq(95))
+    tree = wc.remap(WC_TREES, [1] * len(WC_TREES), 0)
+    veg = wc.remap(WC_VEGETATION, [1] * len(WC_VEGETATION), 0)
     agb = ee.Image(D.GEDI_L4B).select("MU").unmask(0)
     pa = ee.Image.pixelArea().divide(1e4)
     return ee.Image.cat([pa.rename("area_ha"), pa.updateMask(tree).rename("forest_ha"),
-                         pa.multiply(agb).updateMask(tree).rename("agb_t")])
+                         pa.multiply(agb).updateMask(veg).rename("agb_t")])
+
+
+def _aet(ev: dict) -> float:
+    """Site actual evapotranspiration for the dead-wood decay rate: the same climate the carbon flow uses."""
+    from .carbonflow import site_climate          # local import: carbonflow is heavier and only needed here
+    try:
+        return float(site_climate(float(ev["lon"]), float(ev["lat"]))["aet_mm"])
+    except Exception:  # noqa: BLE001
+        return A.DEFAULT_AET_MM
 
 
 def zone_stats(mask, region, scale: int = 100) -> dict:
@@ -254,14 +269,31 @@ def _fire(ev: dict, out: dict) -> None:
         post0, post1 = t - timedelta(days=20), _now()
         pre0, pre1 = t - timedelta(days=95), t - timedelta(days=25)
         nbr = lambda c: c.median().normalizedDifference(["B8", "B12"])  # noqa: E731
-        post_c, pre_c = s2(region, _iso(post0), _iso(post1)), s2(region, _iso(pre0), _iso(pre1))
-        dnbr = nbr(pre_c).subtract(nbr(post_c)).rename("dnbr").clip(region)
+        # The burn scar is read only inside the event's own impact zone (the dashed circle), not the wider 15 km search box,
+        # so no burn specks are painted around unrelated villages.
+        zone = ee.Geometry.Point([lon, lat]).buffer(max(float(ev.get("radius_km") or 5), 3.0) * 1000)
+        post_c, pre_c = s2(zone, _iso(post0), _iso(post1)), s2(zone, _iso(pre0), _iso(pre1))
+        dnbr = nbr(pre_c).subtract(nbr(post_c)).rename("dnbr").clip(zone)
+        # dNBR alone also lights up harvested and newly flooded rice paddies (green -> bare soil or water), which painted
+        # whole farm belts as 'burn scar'. A pixel counts only if
+        #   - a NASA FIRMS hotspot was within 1 km since just before the event (on farmland: the hotspot's own 1 km pixel),
+        #   - it did not turn to water, and is not built-up or open water on WorldCover,
+        #   - it belongs to a patch of at least ~0.2 ha (20 pixels): single specks are noise, not a burn.
+        from .change import fire_near
+        f0, f1 = _iso(pre1), _iso(_now() + timedelta(days=1))
+        wet = post_c.median().normalizedDifference(["B3", "B11"]).gt(0.1)
+        wc = ee.ImageCollection(D.WORLDCOVER).first().select("Map")
+        crop = wc.eq(40)
+        near = crop.And(fire_near(zone, f0, f1, km=0)).Or(crop.Not().And(fire_near(zone, f0, f1, km=1)))
+        keep = dnbr.gte(0.1).And(near).And(wet.unmask(0).Not()).And(wc.neq(50)).And(wc.neq(80))
+        keep = keep.And(keep.selfMask().connectedPixelCount(40, True).gte(20).unmask(0))
+        dnbr = dnbr.updateMask(keep)
         vis = {"min": 0.1, "max": 0.7, "palette": ["#ffe08a", "#ff9f43", "#ff3b30", "#9b1b4f"]}
-        out["layers"].append({"id": "fire-scar", "label": "Burn scar, Sentinel-2 dNBR (yellow low → purple high severity)", "kind": "raster",
+        out["layers"].append({"id": "fire-scar", "label": "Burn scar near fire hotspots, Sentinel-2 dNBR (yellow low → purple high)", "kind": "raster",
                               "tiles": _tile(dnbr.updateMask(dnbr.gte(0.1)), vis), "opacity": 0.85,
                               "legend": {**vis, "unit": "dNBR"}})
         classes = {"low": (0.10, 0.27, 0.185), "moderate": (0.27, 0.66, 0.465), "high": (0.66, 2.0, 0.80)}
-        return dnbr, classes, {"after": f"{_iso(post0)} – {_iso(post1)}", "before": f"{_iso(pre0)} – {_iso(pre1)}"}
+        return dnbr, classes, zone, {"after": f"{_iso(post0)} – {_iso(post1)}", "before": f"{_iso(pre0)} – {_iso(pre1)}"}
 
     def co():
         # Background CO over the tropics is ~0.03-0.04 mol/m², so a fixed threshold paints the whole region orange
@@ -285,9 +317,10 @@ def _fire(ev: dict, out: dict) -> None:
                 out["errors"].append(f"{name}: {str(e)[:160]}")
 
     now_t = committed_t = 0.0
+    aet = _aet(ev)
     if res.get("scar"):
-        dnbr, classes, win = res["scar"]
-        jobs = {k: (lambda lo=lo, hi=hi: zone_stats(dnbr.gte(lo).And(dnbr.lt(hi)), region, 30)) for k, (lo, hi, _) in classes.items()}
+        dnbr, classes, zone, win = res["scar"]
+        jobs = {k: (lambda lo=lo, hi=hi: zone_stats(dnbr.gte(lo).And(dnbr.lt(hi)), zone, 30)) for k, (lo, hi, _) in classes.items()}
         with ThreadPoolExecutor(max_workers=3) as pool:
             futs = {k: pool.submit(fn) for k, fn in jobs.items()}
         for k, (lo, hi, mid) in classes.items():
@@ -297,15 +330,17 @@ def _fire(ev: dict, out: dict) -> None:
                 out["errors"].append(f"scar {k}: {str(e)[:120]}")
                 continue
             s = A.severity_from_dnbr(mid)
-            p = A.fire_death_probability(MEAN_D_CM, s, 3)
-            now = z["agb_t"] * p * COMBUSTION * G_EF_CO2
-            killed_c = z["agb_t"] * p * (1 + A.ROOT_SHOOT) * A.CARBON_FRACTION
-            later = max(0.0, killed_c * CO2_PER_C - z["agb_t"] * p * COMBUSTION * A.CARBON_FRACTION * CO2_PER_C)
+            p = A.fire_mortality_biomass(s, 3)                       # share of the biomass killed
+            killed = z["agb_t"] * p * (1 + A.ROOT_SHOOT) * CO2E_PER_T_BIOMASS   # t CO2e, trees and roots
+            now = z["agb_t"] * p * COMBUSTION * CO2E_PER_T_BIOMASS              # burned leaves, bark and wood
+            later = max(0.0, A.air_within(killed - now, 0.0, aet, 30))         # dead wood reaching the air within 30 years
             now_t += now
             committed_t += later
             out["zones"].append({"name": f"Burn scar, {k} severity (dNBR {lo}–{hi if hi < 2 else '+'})", **z, "role": "burned",
                                  "p_die": round(p, 2), "co2e_now_t": round(now), "co2e_later_t": round(later)})
         out["facts"].append(f"Burn scar compares Sentinel-2 before ({win['before']}) and after ({win['after']}); smoke and cloud can hide part of it.")
+        out["facts"].append("Burn scar is read only inside the impact zone, within 1 km of a NASA FIRMS hotspot (on farmland: under the hotspot itself), "
+                            "in patches of 0.2 ha or more. Harvested or flooded rice fields lose the same signal without any fire, so they are left out.")
     if res.get("burning") is not None:
         try:
             z = zone_stats(res["burning"], region, 100)
@@ -319,8 +354,8 @@ def _fire(ev: dict, out: dict) -> None:
         out["layers"].append({"id": "plume", "label": f"Smoke drift, next 24 h (wind {w['level']})", "kind": "plume", "color": "#ffb86b", "data": pl})
         out["marks"] = marks
     out["fate"] = {"mechanism": "A", "now_t": round(now_t), "later_t": round(committed_t), "at_risk_t": 0, "apparent": False,
-                   "half_life_yr": round(math.log(2) / A.deadwood_k(1200), 1),
-                   "lines": ["Burned leaves, bark and wood go to the air as CO₂ within days (IPCC eq. 2.27: combustion factor 0.32, 1.58 t CO₂ per t burned).",
+                   "half_life_yr": round(math.log(2) / A.deadwood_k(_aet(ev)), 1),
+                   "lines": ["Burned leaves, bark and wood go to the air within days (IPCC combustion factor 0.32 of the killed trees' above-ground biomass; all of its carbon counted as CO₂).",
                              "Trees killed but not consumed stand as dead wood and rot: about half of it reaches the air in ~5 years (FORMIND dead-wood decay).",
                              "Peat under the forest can burn for weeks and release more than the trees; Sentinel-2 cannot see burn depth."]}
 
@@ -382,7 +417,7 @@ def _volcano(ev: dict, out: dict) -> None:
     if res.get("ash"):
         out["zones"].append({"name": "Ash-fall corridor, first 60 km downwind", **res["ash"], "role": "apparent"})
     out["fate"] = {"mechanism": "B/C", "now_t": 0, "later_t": 0, "at_risk_t": risk, "apparent": True,
-                   "half_life_yr": round(math.log(2) / A.deadwood_k(1200), 1),
+                   "half_life_yr": round(math.log(2) / A.deadwood_k(_aet(ev)), 1),
                    "lines": ["Pyroclastic flows and lava inside the exclusion zone burn or bury forest: that carbon is at risk (released now if burned, later if buried and rotting).",
                              "Ash on leaves downwind makes the forest look dead to optical satellites while the trees are alive: apparent loss, not emission. Radar (Sentinel-1) checks this.",
                              "The volcano's own CO₂ and SO₂ come from magma, not from the forest, and are not counted as forest carbon."]}
@@ -480,7 +515,7 @@ def _quake(ev: dict, out: dict) -> None:
     else:
         risk_t = 0
     out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": 0, "at_risk_t": risk_t, "apparent": False,
-                   "half_life_yr": round(math.log(2) / A.deadwood_k(1200), 1),
+                   "half_life_yr": round(math.log(2) / A.deadwood_k(_aet(ev)), 1),
                    "lines": ["Shaking itself releases no forest carbon.",
                              "Landslides on steep forested slopes bury or uproot trees: that carbon moves to dead wood and soil and reaches the air over years, or stays buried.",
                              "Run 'Analyse this area' after the event to measure the actual landslide scars (Sentinel-2 / Dynamic World)."]}
@@ -502,7 +537,7 @@ def _flood(ev: dict, out: dict) -> None:
     z = zone_stats(water, g, 30)
     out["zones"].append({"name": "Newly flooded land", **z, "role": "at_risk"})
     out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": 0, "at_risk_t": z["co2e_stock_t"], "apparent": False,
-                   "half_life_yr": round(math.log(2) / A.deadwood_k(1200), 1),
+                   "half_life_yr": round(math.log(2) / A.deadwood_k(_aet(ev)), 1),
                    "lines": ["Most trees survive a short flood. If water stays for weeks, non-wetland trees die and rot: carbon moves to dead wood, then the air.",
                              "Under water, decay runs without oxygen and part of the carbon leaves as methane (CH₄), a stronger greenhouse gas.",
                              "Flood sediment can also bury organic matter and lock some carbon away."]}
@@ -526,7 +561,7 @@ def _drought(ev: dict, out: dict) -> None:
     z = zone_stats(pct.lt(50), g, 500)
     out["zones"].append({"name": "Below half of normal rain", **z, "role": "at_risk"})
     out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": 0, "at_risk_t": z["co2e_stock_t"], "apparent": False,
-                   "half_life_yr": round(math.log(2) / A.deadwood_k(1200), 1),
+                   "half_life_yr": round(math.log(2) / A.deadwood_k(_aet(ev)), 1),
                    "lines": ["Drought first cuts photosynthesis: the forest absorbs less CO₂ (a weaker sink, not yet a release).",
                              "Long droughts kill large trees, whose wood then rots, and dry peat and litter make fires far more likely.",
                              "In 2015 drought plus fire made Indonesian forests a large carbon source."]}
@@ -550,7 +585,7 @@ def _storm(ev: dict, out: dict) -> None:
     out["zones"].append({"name": "Forest inside the warning area", **z, "role": "at_risk"})
     out["wind"] = wind(lon, lat, "10m")
     out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": 0, "at_risk_t": z["co2e_stock_t"], "apparent": False,
-                   "half_life_yr": round(math.log(2) / A.deadwood_k(1200), 1),
+                   "half_life_yr": round(math.log(2) / A.deadwood_k(_aet(ev)), 1),
                    "lines": ["Strong wind snaps and uproots trees. Nothing burns, so no CO₂ is released on the day.",
                              "Fallen trees rot on the ground: their carbon reaches the air over years (half-life about 5 years in a wet climate).",
                              "RADD radar alerts usually show the windthrow gaps within 1–2 weeks."]}
@@ -570,8 +605,8 @@ def _disturbance(ev: dict, out: dict) -> None:
     z = zone_stats(alert, g, 10)
     out["zones"].append({"name": "Canopy lost (RADD)", **z, "role": "lost"})
     lost = z["co2e_stock_t"] * (1 + A.ROOT_SHOOT)
-    out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": round(lost), "at_risk_t": 0, "apparent": False,
-                   "half_life_yr": round(math.log(2) / A.deadwood_k(1200), 1),
+    out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": round(A.air_within(lost, 0.0, _aet(ev), 30)), "at_risk_t": 0, "apparent": False,
+                   "half_life_yr": round(math.log(2) / A.deadwood_k(_aet(ev)), 1),
                    "lines": ["RADD shows where the canopy disappeared but not why: windthrow, dieback, logging or fire.",
                              "If the wood is left, it rots over years; if it is burned for clearing, most goes to the air at once; if it is harvested, some stays in timber."]}
 
@@ -588,7 +623,7 @@ def _landslide(ev: dict, out: dict) -> None:
     z = zone_stats(risk, g, 30)
     out["zones"].append({"name": "Steep forest near the report", **z, "role": "at_risk"})
     out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": 0, "at_risk_t": z["co2e_stock_t"], "apparent": False,
-                   "half_life_yr": round(math.log(2) / A.deadwood_k(1200), 1),
+                   "half_life_yr": round(math.log(2) / A.deadwood_k(_aet(ev)), 1),
                    "lines": ["A landslide strips trees and topsoil: buried wood decays slowly, exposed wood rots over years.",
                              "Analyse the area to map the actual scar from Sentinel-2 and Dynamic World."]}
 
@@ -701,30 +736,30 @@ def simulate(ev: dict) -> dict:
                           {"id": "fire-now", "label": "Burning on the latest day (simulated)", "kind": "fill", "color": "#ff2d55", "opacity": 0.75, "glow": True, "data": blobs(5, 3, 0.6, "now")}]
         out["layers"].append({"id": "fire-scar", "label": "Burn scar dNBR (simulated outline)", "kind": "fill", "color": "#9b1b4f", "opacity": 0.4, "data": blobs(4, 2.5, 1.8, "scar")})
         burned = rng.uniform(800, 3000)
-        p = A.fire_death_probability(MEAN_D_CM, 0.6, 3)
-        now = burned * agb_ha * p * COMBUSTION * G_EF_CO2
-        later = burned * agb_ha * p * ((1 + A.ROOT_SHOOT) - COMBUSTION) * A.CARBON_FRACTION * CO2_PER_C
+        p = A.fire_mortality_biomass(0.6, 3)
+        now = burned * agb_ha * p * COMBUSTION * CO2E_PER_T_BIOMASS
+        later = A.air_within(burned * agb_ha * p * ((1 + A.ROOT_SHOOT) - COMBUSTION) * CO2E_PER_T_BIOMASS, 0.0, A.DEFAULT_AET_MM, 30)
         out["zones"] = [{"name": "Burn scar (simulated)", "area_ha": round(burned), "forest_ha": round(burned * 0.7), "agb_t": round(burned * agb_ha),
-                         "co2e_stock_t": round(burned * agb_ha * 0.47 * CO2_PER_C), "role": "burned", "co2e_now_t": round(now), "co2e_later_t": round(later)}]
-        out["fate"] = {"mechanism": "A", "now_t": round(now), "later_t": round(later), "at_risk_t": 0, "apparent": typ == "haze", "half_life_yr": 4.7,
+                         "co2e_stock_t": round(burned * agb_ha * CO2E_PER_T_BIOMASS), "role": "burned", "co2e_now_t": round(now), "co2e_later_t": round(later)}]
+        out["fate"] = {"mechanism": "A", "now_t": round(now), "later_t": round(later), "at_risk_t": 0, "apparent": typ == "haze", "half_life_yr": round(math.log(2) / A.deadwood_k(A.DEFAULT_AET_MM), 1),
                        "lines": ["Simulated numbers (development mode)."]}
     elif typ == "volcano":
         out["layers"].append({"id": "excl", "label": "Exclusion zone 4 km (simulated)", "kind": "line", "color": "#ff5e3a", "dash": True, "data": fc([poly(ring(lon, lat, 4), kind="excl")])})
         out["layers"].append({"id": "hot", "label": "Hot spots near the vent (simulated)", "kind": "fill", "color": "#ff2d55", "opacity": 0.7, "glow": True, "data": blobs(3, 0.8, 0.5, "now")})
-        out["zones"] = [{"name": "Inside the exclusion zone", "area_ha": 5027, "forest_ha": 2100, "agb_t": round(2100 * agb_ha), "co2e_stock_t": round(2100 * agb_ha * 0.47 * CO2_PER_C), "role": "at_risk"}]
-        out["fate"] = {"mechanism": "B/C", "now_t": 0, "later_t": 0, "at_risk_t": out["zones"][0]["co2e_stock_t"], "apparent": True, "half_life_yr": 4.7, "lines": ["Simulated."]}
+        out["zones"] = [{"name": "Inside the exclusion zone", "area_ha": 5027, "forest_ha": 2100, "agb_t": round(2100 * agb_ha), "co2e_stock_t": round(2100 * agb_ha * CO2E_PER_T_BIOMASS), "role": "at_risk"}]
+        out["fate"] = {"mechanism": "B/C", "now_t": 0, "later_t": 0, "at_risk_t": out["zones"][0]["co2e_stock_t"], "apparent": True, "half_life_yr": round(math.log(2) / A.deadwood_k(A.DEFAULT_AET_MM), 1), "lines": ["Simulated."]}
         w["level"] = "500 hPa (~5.5 km)"
     elif typ == "earthquake":
         feats = [poly(ring(lon, lat, r), mmi=l, color=MMI_COLOR[l], kind="mmi") for l, r in ((4, 90), (5, 45), (6, 20), (7, 8))]
         out["layers"].append({"id": "mmi", "label": "Estimated shaking intensity (simulated)", "kind": "mmi", "estimated": True, "data": fc(feats)})
         out["layers"].append({"id": "slide", "label": "Landslide-prone forest (simulated)", "kind": "fill", "color": "#f7c35c", "opacity": 0.6, "data": blobs(12, 10, 0.9, "slide")})
-        out["zones"] = [{"name": "Steep forest inside MMI ≥ VI", "area_ha": 6400, "forest_ha": 6400, "agb_t": round(6400 * agb_ha), "co2e_stock_t": round(6400 * agb_ha * 0.47 * CO2_PER_C), "role": "at_risk"}]
-        out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": 0, "at_risk_t": out["zones"][0]["co2e_stock_t"], "apparent": False, "half_life_yr": 4.7, "lines": ["Simulated."]}
+        out["zones"] = [{"name": "Steep forest inside MMI ≥ VI", "area_ha": 6400, "forest_ha": 6400, "agb_t": round(6400 * agb_ha), "co2e_stock_t": round(6400 * agb_ha * CO2E_PER_T_BIOMASS), "role": "at_risk"}]
+        out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": 0, "at_risk_t": out["zones"][0]["co2e_stock_t"], "apparent": False, "half_life_yr": round(math.log(2) / A.deadwood_k(A.DEFAULT_AET_MM), 1), "lines": ["Simulated."]}
         w = None
     else:
         out["layers"].append({"id": "zone", "label": f"{typ.title()} footprint (simulated)", "kind": "fill", "color": "#4dabf7", "opacity": 0.5, "data": blobs(8, 6, 1.4, "zone")})
-        out["zones"] = [{"name": "Affected land (simulated)", "area_ha": 3000, "forest_ha": 1500, "agb_t": round(1500 * agb_ha), "co2e_stock_t": round(1500 * agb_ha * 0.47 * CO2_PER_C), "role": "at_risk"}]
-        out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": 0, "at_risk_t": out["zones"][0]["co2e_stock_t"], "apparent": False, "half_life_yr": 4.7, "lines": ["Simulated."]}
+        out["zones"] = [{"name": "Affected land (simulated)", "area_ha": 3000, "forest_ha": 1500, "agb_t": round(1500 * agb_ha), "co2e_stock_t": round(1500 * agb_ha * CO2E_PER_T_BIOMASS), "role": "at_risk"}]
+        out["fate"] = {"mechanism": "B", "now_t": 0, "later_t": 0, "at_risk_t": out["zones"][0]["co2e_stock_t"], "apparent": False, "half_life_yr": round(math.log(2) / A.deadwood_k(A.DEFAULT_AET_MM), 1), "lines": ["Simulated."]}
         w = None
     out["wind"] = w
     if w:

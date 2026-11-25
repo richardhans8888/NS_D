@@ -3,7 +3,8 @@
 Each pixel is compared between two windows (Sentinel-2 optical, Sentinel-1 radar, Dynamic World labels,
 RADD radar alerts) and given one change class, in this priority order:
 
-  1 Burned             dNBR > 0.27 and post-fire NBR < 0.1 on land that was green before      (Key & Benson 2006)
+  1 Burned             dNBR > 0.27 and post-fire NBR < 0.1 on land that was green before, within 2 km of a
+                       NASA FIRMS hotspot and not turned to water (rules out harvested or flooded paddies) (Key & Benson 2006)
   2 Flooded            new water: MNDWI > 0.1 after but not before, or Sentinel-1 VV < -17 dB
                        after and > -14.5 dB before, outside permanent water (JRC occurrence < 50%)
   3 Canopy loss        trees before (Dynamic World) and a RADD alert dated in the after window,
@@ -29,7 +30,7 @@ import ee
 from . import datasets as D, geo
 from .analysis import s1, s2
 
-CO2_FACTOR = 0.47 * 44 / 12
+from .constants import CO2E_PER_T_BIOMASS as CO2_FACTOR  # noqa: E402  (shared constants)
 Z90 = 1.645
 CLASSES = [  # code, key, label, colour, affected
     (1, "burned", "Burned", "#ff4d5e", True),
@@ -108,6 +109,15 @@ def _yydoy(d: date) -> int:
     return (d.year - 2000) * 1000 + d.timetuple().tm_yday
 
 
+def fire_near(box: ee.Geometry, start: str, end: str, km: int = 2) -> ee.Image:
+    """1 where a NASA FIRMS hotspot was seen within `km` km between start and end, else 0 (1 km grid)."""
+    col = ee.ImageCollection(D.FIRMS).filterBounds(box).filterDate(start, end).select("T21")
+    hot = col.max().gt(0).unmask(0).reproject(ee.Projection("EPSG:4326").atScale(1000))
+    if km > 0:
+        hot = hot.focalMax(km, "circle", "pixels")
+    return ee.Image(ee.Algorithms.If(col.size().gt(0), hot, ee.Image.constant(0))).unmask(0)
+
+
 def classify(g: ee.Geometry, w: dict) -> tuple[ee.Image, dict]:
     b, a = w["before"], w["after"]
     box = g.bounds().buffer(200)
@@ -133,8 +143,13 @@ def classify(g: ee.Geometry, w: dict) -> tuple[ee.Image, dict]:
     except Exception:  # noqa: BLE001
         radd_hit = ee.Image.constant(0)
 
-    burned = dnbr.gt(T["dnbr"]).And(ia.select("nbr").lt(T["nbr_post"])).And(green_b).unmask(0)
     new_water_opt = ia.select("mndwi").gt(T["mndwi"]).And(ib.select("mndwi").lte(T["mndwi"])).unmask(0)
+    # A burn needs fire evidence. A harvested or newly flooded rice paddy also loses NBR (green -> bare soil or water) and
+    # passed the dNBR rule on its own, so whole rice belts showed up as 'burned'. Keep a burn only within 2 km of a
+    # NASA FIRMS hotspot seen from two weeks before the 'after' window to its end, and never where the land turned to water.
+    burned = (dnbr.gt(T["dnbr"]).And(ia.select("nbr").lt(T["nbr_post"])).And(green_b)
+              .And(fire_near(box, (date.fromisoformat(a["start"]) - timedelta(days=15)).isoformat(), a["end"]))
+              .And(new_water_opt.Not()).unmask(0))
     new_water_sar = vva.lt(T["vv_after"]).And(vvb.gt(T["vv_before"])).unmask(0)
     flooded = new_water_opt.Or(new_water_sar).And(perm.Not())
     loss = trees_b.And(radd_hit.Or(trees_a.Not().And(d_ndvi.lt(T["ndvi_loss"])).unmask(0))).Or(

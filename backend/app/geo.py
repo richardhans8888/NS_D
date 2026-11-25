@@ -32,10 +32,8 @@ DW_TO_GROUP = [3, 0, 2, 2, 2, 2, 4, 4, 4]
 # ESA WorldCover classes (WC_CLASSES order) -> group
 WC_TO_GROUP = [0, 2, 2, 2, 4, 4, 4, 3, 2, 1, 2]
 
-CARBON_FRACTION = 0.47            # IPCC default carbon fraction of dry biomass
-CO2_PER_C = 44 / 12
+from .constants import CARBON_FRACTION, CO2_PER_C, ROOT_SHOOT, Z90  # noqa: E402  (shared constants)
 DESIGN_EFFECT = 4.0               # GEDI footprints along a track are autocorrelated
-Z90 = 1.645
 MIN_FOOTPRINTS = 10
 NEIGHBOURHOOD_M = 5000
 DISTURB_NDVI = -0.10
@@ -58,21 +56,65 @@ def rings(geom: dict) -> list[list[list[float]]]:
     raise ValueError("Project area must be a Polygon or MultiPolygon.")
 
 
+def polygons(geom: dict) -> list[list[list[list[float]]]]:
+    """Every polygon as [outer ring, hole, hole, ...]."""
+    t = geom.get("type")
+    if t == "Polygon":
+        return [geom["coordinates"]]
+    if t == "MultiPolygon":
+        return list(geom["coordinates"])
+    raise ValueError("Project area must be a Polygon or MultiPolygon.")
+
+
+_A, _F = 6_378_137.0, 1 / 298.257223563          # WGS84
+_E2 = _F * (2 - _F)
+_E = math.sqrt(_E2)
+
+
+def _q(phi: float) -> float:
+    sp = math.sin(phi)
+    return (1 - _E2) * (sp / (1 - _E2 * sp * sp) - math.log((1 - _E * sp) / (1 + _E * sp)) / (2 * _E))
+
+
+_QP = _q(math.pi / 2)
+_RQ = _A * math.sqrt(_QP / 2)                     # authalic radius, 6,371,007 m
+
+
+def _ring_m2(ring: list[list[float]]) -> float:
+    """Ring area on the WGS84 ellipsoid: latitudes mapped to authalic latitude (an equal-area map onto a sphere),
+    then the spherical polygon formula (Chamberlain & Duquette 2007). Matches GeographicLib to about 0.01 %."""
+    s = 0.0
+    for i in range(len(ring) - 1):
+        lon1, lon2 = math.radians(ring[i][0]), math.radians(ring[i + 1][0])
+        b1 = math.asin(max(-1.0, min(1.0, _q(math.radians(ring[i][1])) / _QP)))
+        b2 = math.asin(max(-1.0, min(1.0, _q(math.radians(ring[i + 1][1])) / _QP)))
+        s += (lon2 - lon1) * (2 + math.sin(b1) + math.sin(b2))
+    return abs(s) * _RQ * _RQ / 2
+
+
 def area_ha(geom: dict) -> float:
-    """Approximate geodesic area (equirectangular at each ring's latitude)."""
+    """Area on the WGS84 ellipsoid, with holes subtracted (Earth Engine also measures on the ellipsoid)."""
     total = 0.0
-    for ring in rings(geom):
-        lat0 = sum(p[1] for p in ring) / len(ring)
-        kx, ky = 111_320 * math.cos(math.radians(lat0)), 110_574
-        pts = [(p[0] * kx, p[1] * ky) for p in ring]
-        s = sum(pts[i][0] * pts[i + 1][1] - pts[i + 1][0] * pts[i][1] for i in range(len(pts) - 1))
-        total += abs(s) / 2
-    return total / 1e4
+    for poly in polygons(geom):
+        total += _ring_m2(poly[0]) - sum(_ring_m2(h) for h in poly[1:])
+    return max(total, 0.0) / 1e4
 
 
 def centroid(geom: dict) -> list[float]:
-    pts = [p for r in rings(geom) for p in r[:-1]]
-    return [round(sum(p[0] for p in pts) / len(pts), 5), round(sum(p[1] for p in pts) / len(pts), 5)]
+    """Area-weighted centroid of the outer rings (shoelace in a local equal-scale projection)."""
+    sx = sy = sa = 0.0
+    for poly in polygons(geom):
+        ring = poly[0]
+        lat0 = sum(p[1] for p in ring) / len(ring)
+        k = math.cos(math.radians(lat0))
+        for i in range(len(ring) - 1):
+            x1, y1, x2, y2 = ring[i][0] * k, ring[i][1], ring[i + 1][0] * k, ring[i + 1][1]
+            c = x1 * y2 - x2 * y1
+            sa += c; sx += (x1 + x2) * c / k; sy += (y1 + y2) * c
+    if abs(sa) < 1e-15:
+        pts = [p for r in rings(geom) for p in r[:-1]]
+        return [round(sum(p[0] for p in pts) / len(pts), 5), round(sum(p[1] for p in pts) / len(pts), 5)]
+    return [round(sx / (3 * sa), 5), round(sy / (3 * sa), 5)]
 
 
 def n_vertices(geom: dict) -> int:
@@ -357,7 +399,8 @@ def _stats(s: list[float]) -> dict | None:
 
 def carbon(lc: dict, inside: dict, around: dict | None, grid: dict | None = None) -> dict:
     factor = CARBON_FRACTION * CO2_PER_C
-    rows, tot, var = [], 0.0, 0.0
+    rows, tot = [], 0.0
+    sd_by_source: dict = {}      # classes from one shared source (pooled neighbourhood, L4B grid) have correlated errors
     pooled_around = None
     if around:
         s = [sum(v[k] for v in around["by_class"].values()) for k in range(4)]
@@ -365,6 +408,7 @@ def carbon(lc: dict, inside: dict, around: dict | None, grid: dict | None = None
     for i, c in enumerate(lc["classes"]):
         st_in = _stats(inside["by_class"][i])
         st_ar = _stats(around["by_class"][i]) if around else None
+        src = ("class", i)
         if c["key"] not in GREEN:
             st, method = None, "Not vegetated: excluded (only green areas are analysed)"
         elif st_in and st_in["n"] >= MIN_FOOTPRINTS:
@@ -373,9 +417,9 @@ def carbon(lc: dict, inside: dict, around: dict | None, grid: dict | None = None
             st, method = st_ar, f"GEDI footprints within {NEIGHBOURHOOD_M // 1000} km (too few inside)"
         elif grid and grid.get(i):
             st = {"n": 0, "n_eff": 0, "mean": grid[i]["mu"], "sd": None, "se_mean": grid[i]["se"]}
-            method = "GEDI L4B 1 km gridded mean (too few L4A footprints)"
+            method, src = "GEDI L4B 1 km gridded mean (too few L4A footprints)", ("l4b",)
         elif pooled_around and pooled_around["n"] >= MIN_FOOTPRINTS and c["key"] != "land":
-            st, method = pooled_around, f"All GEDI footprints within {NEIGHBOURHOOD_M // 1000} km, all classes pooled"
+            st, method, src = pooled_around, f"All GEDI footprints within {NEIGHBOURHOOD_M // 1000} km, all classes pooled", ("pooled",)
         else:
             st, method = None, "Too few GEDI footprints: not estimated"
         a = c["area_ha"]
@@ -383,7 +427,7 @@ def carbon(lc: dict, inside: dict, around: dict | None, grid: dict | None = None
             co2 = st["mean"] * a * factor
             ci = Z90 * st["se_mean"] * a * factor
             tot += co2
-            var += (ci / Z90) ** 2
+            sd_by_source[src] = sd_by_source.get(src, 0.0) + ci / Z90
         else:
             co2 = ci = 0.0
         rows.append({
@@ -395,7 +439,7 @@ def carbon(lc: dict, inside: dict, around: dict | None, grid: dict | None = None
             "agbd_ci90": round(Z90 * st["se_mean"], 1) if st else None,
             "co2e_t": round(co2, 1), "co2e_ci90_t": round(ci, 1), "method": method,
         })
-    ci_total = Z90 * math.sqrt(var)
+    ci_total = Z90 * math.sqrt(sum(v * v for v in sd_by_source.values()))   # independent sources add in quadrature
     area = sum(c["area_ha"] for c in lc["classes"] if c["key"] in GREEN) or 1   # per hectare of green
     veg = sum(r["area_ha"] for r in rows if r["agbd_mean"] is not None) or 1
     return {
@@ -408,7 +452,7 @@ def carbon(lc: dict, inside: dict, around: dict | None, grid: dict | None = None
         "carbon_t": round(tot / CO2_PER_C, 1),
         "footprints_inside": sum(r["footprints_inside"] for r in rows if r["key"] in GREEN),
         "histogram": inside["hist"],
-        "constants": {"carbon_fraction": CARBON_FRACTION, "co2_per_c": round(CO2_PER_C, 4),
+        "constants": {"carbon_fraction": CARBON_FRACTION, "co2_per_c": round(CO2_PER_C, 4), "root_shoot": ROOT_SHOOT,
                       "design_effect": DESIGN_EFFECT, "z90": Z90, "min_footprints": MIN_FOOTPRINTS},
     }
 

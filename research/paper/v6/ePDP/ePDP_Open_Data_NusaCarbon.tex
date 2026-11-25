@@ -1,0 +1,32 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{mathptmx}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+% Zenodo DOI of the dataset (e.g. 10.5281/zenodo.1234567). Leave empty until it is reserved.
+\def\datadoi{10.5281/zenodo.23835398}
+\newcommand{\paperinfo}{%
+{\small\textit{Paper:} Mechanism-Stratified Detection and Quantification of Disaster-Induced Forest Carbon Loss in Indonesia Using Bitemporal Sentinel-1 SAR and Sentinel-2 Multispectral Observations\\
+\textit{Authors:} Richard Hans, Evelyn Jane Sutjiadi, Riki Awal Syahputra, Kenny Tang, Yenny Chen, Jude Joseph Lamug Martinez (Computer Science Department, Bina Nusantara University)}\par\medskip\hrule\medskip}
+\begin{document}
+{\Large\bfseries Open Data: Data Availability Statement}\par\medskip
+\paperinfo
+\textbf{Data Availability}\par
+Data supporting this study are openly available from Zenodo [22] at \url{https://zenodo.org/records/23835398} under CC BY 4.0: the cell table, footprints, folds, predictions, tables S1--S6 and a notebook that reproduces every number. All inputs are public (Table I), from ESA and the EU Copernicus programme (Sentinel-1/2, Copernicus DEM, CCI biomass), the University of Maryland and Google (Hansen GFC), NASA (MODIS), ECMWF (ERA5), and NOAA NCEI and USGS (hazard records).
+
+\textbf{Reference}\par
+[22] R. Hans et al., ``Bitemporal Sentinel-1/2, forest-loss and forest-carbon cells for 16 disaster and clearing sites in Indonesia,'' Zenodo, v1.0, 2026\ifx\datadoi\empty\else, doi: \href{https://doi.org/\datadoi}{\datadoi}\fi. [Online]. Available: \url{https://zenodo.org/records/23835398}
+
+\textbf{Input data (Table I of the paper)}\par
+\small
+\begin{tabular}{@{}ll@{}}
+Optical & ESA / EU Copernicus (Sentinel-2 L2A)\\
+Radar & ESA / EU Copernicus (Sentinel-1 RTC)\\
+Forest loss & University of Maryland, Google (Hansen GFC v1.12)\\
+Biomass & ESA Climate Change Initiative (CCI v5.01)\\
+Terrain & ESA, Airbus (Copernicus DEM GLO-30)\\
+Burned area & NASA (MODIS MCD64A1 v6.1)\\
+Winds & ECMWF, Copernicus C3S (ERA5)\\
+Hazards & NOAA NCEI; USGS earthquake catalogue\\
+\end{tabular}
+\end{document}

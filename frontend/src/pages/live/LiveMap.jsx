@@ -5,7 +5,7 @@ import { HAZARD, HazardIcon } from '../../components/hazards'
 import WindRain from './WindRain'
 import { drawFootprint, clearFootprint, fitFootprint } from '../../components/footprint/fpLayers'
 
-const STYLE = {
+export const STYLE = {
   version: 8,
   sources: {
     imagery: { type: 'raster', tileSize: 256, maxzoom: 19,
@@ -21,7 +21,7 @@ const STYLE = {
   ],
 }
 
-function circle(lon, lat, km, n = 72) {
+export function circle(lon, lat, km, n = 72) {
   const pts = []
   for (let i = 0; i <= n; i++) {
     const a = (i / n) * 2 * Math.PI
@@ -30,10 +30,10 @@ function circle(lon, lat, km, n = 72) {
   return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [pts] }, properties: {} }
 }
 
-const IDN_BOUNDS = [[95.0, -11.0], [141.0, 6.1]]
+export const IDN_BOUNDS = [[95.0, -11.0], [141.0, 6.1]]
 
 /* Map button: back to the whole region after zooming in. */
-class FitControl {
+export class FitControl {
   constructor(fn, title) { this.fn = fn; this.title = title }
   onAdd() {
     const d = document.createElement('div')

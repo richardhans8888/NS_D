@@ -1,0 +1,14 @@
+# gitleaks (secret scanner, run by .github/workflows/ci.yml): the default rules, plus what is not a secret here.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "documentation placeholders and non-secret files"
+regexes = [
+  '''postgres\.xxxx:''',
+]
+paths = [
+  '''^\.env\.example$''',
+  '''^research/''',
+  '''package-lock\.json$''',
+]

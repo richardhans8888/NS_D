@@ -4,7 +4,7 @@
 SHELL := /bin/bash
 S := scripts
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-ml login google-signin cloud-db run dev web share deploy \
+.PHONY: help setup setup-ml login google-signin cloud-db run dev web share deploy docker docker-stop hooks \
         data notebooks notebooks-open gedi-count train-allometry train-cnn \
         check test test-feeds test-trees test-footprints
 
@@ -20,6 +20,9 @@ google-signin: ## Turn on "Continue with Google":  ID="..." SECRET="..."
 cloud-db: ## Move the database to cloud Postgres:  URL="postgresql://..."
 	@bash $(S)/setup/cloud-database.sh "$(URL)"
 
+hooks: ## Git hook that refuses commits containing secrets (.env, keys, passwords)
+	@chmod +x $(S)/git-hooks/pre-commit && git config core.hooksPath $(S)/git-hooks && echo "pre-commit secret guard on (scripts/git-hooks)"
+
 ##@ App
 run: ## Start the app on http://localhost:8000
 	@bash $(S)/app/start.sh
@@ -31,6 +34,10 @@ share: ## Share the app on this Mac through a public link
 	@bash $(S)/app/share.sh
 deploy: ## Deploy to Google Cloud Run (ML=1 includes the U-Net)
 	@bash $(S)/app/deploy.sh $(if $(ML),--ml)
+docker: ## Build and start both containers: web http://localhost:8082, API http://localhost:8081
+	@docker compose up -d --build && echo "NusaCarbon: http://localhost:8082  (API: http://localhost:8081)"
+docker-stop: ## Stop the containers
+	@docker compose down
 
 ##@ Research
 data: ## Fetch all research data, then run the notebooks (CASES="B03 B10", FORCE=1)

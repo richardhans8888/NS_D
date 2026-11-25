@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { Pencil, Sparkles, Upload, Layers, Save, ChevronRight, X } from 'lucide-react'
+import { Pencil, Sparkles, Upload, Layers, Save, ChevronRight, X, LocateFixed } from 'lucide-react'
 import { LAND_ACCEPT, readLandFile } from '../lib/landfile'
 import turfArea from '@turf/area'
 import { get, patch, post } from '../api'
@@ -89,6 +89,7 @@ export default function Workspace() {
   useEffect(() => { if (loc.state?.intro) nav(loc.pathname, { replace: true, state: null }) }, [])
   const [dz, setDz] = useState(() => { try { return localStorage.getItem('nc-dz') === '1' } catch { return false } })
   const [dzRegion, setDzRegion] = useState('indonesia')
+  const [zoneId, setZoneId] = useState(null)   // the disaster whose impact zone is the current project area
   const feed = useDisasters(dzRegion)
 
   const load = useCallback(async () => {
@@ -139,7 +140,10 @@ export default function Workspace() {
   useEffect(() => {
     if (!flow?.ok || !mapObj || flowFitted.current === flow) return
     flowFitted.current = flow
-    if (flow.transport || flow.drift) fitFlow(mapObj, flow, { top: 90, bottom: 70, left: 520, right: 80 })
+    // Keep the camera on the project area: the full wind path can run hundreds of km and zoomed the map out until the
+    // area was a dot. Only frame the path when it stays close (under ~40 km across); 'Fit' on the flow card shows all of it.
+    const b = flow.bounds
+    if ((flow.transport || flow.drift) && b && (b[2] - b[0]) < 0.4 && (b[3] - b[1]) < 0.4) fitFlow(mapObj, flow, { top: 90, bottom: 70, left: 520, right: 80 })
   }, [flow, mapObj])
   useEffect(() => {
     if (!flowPlay || !flow?.transport) return
@@ -228,7 +232,7 @@ export default function Workspace() {
     const a = turfArea(g) / 1e4
     if (a > 300000) { toast(`That area is ${Math.round(a).toLocaleString()} ha. Zoom in and outline an area under 300,000 ha.`, { error: true }); return }
     if (a < 0.05) { toast('That area is too small (under 0.05 ha).', { error: true }); return }
-    setGeometry(g); setFitKey((k) => k + 1); setRun((r) => (r ? { ...r, stale: true } : r)); setTab('controls')
+    setZoneId(null); setGeometry(g); setFitKey((k) => k + 1); setRun((r) => (r ? { ...r, stale: true } : r)); setTab('controls')
     if (save) persistGeometry(g)
     if (redetect) { detect(g); detectChange(g); detectCnn(g) }
     else { setChange(null); setCnn(null) }
@@ -319,7 +323,7 @@ export default function Workspace() {
   })()
   const useZone = (e) => {
     const g = circle(e.lon, e.lat, e.radius_km)
-    setSelectedPatch(null); setArea(g)
+    setSelectedPatch(null); setArea(g); setZoneId(e.id)
     toast(`Project area set to the ${e.radius_km} km impact zone of ${e.title}`)
   }
 
@@ -348,7 +352,7 @@ export default function Workspace() {
       <div className="ws-body">
         <MapView geometry={geometry} patches={detection?.patches} activeClass={activeClass} selectedPatch={selectedPatch}
           drawing={drawing} onDrawDone={onDrawDone} onDrawCancel={() => setDrawing(false)} onPatchClick={pickPatch}
-          eeLayers={layers} fitKey={fitKey} fitBoost={project?.settings?.event ? 0.8 : 0} onReady={(m) => { mapRef.current = m; setMapObj(m) }}
+          eeLayers={layers} fitKey={fitKey} padRight={dz ? 460 : 60} fitBoost={zoneId ? 0 : project?.settings?.event ? 0.8 : 0} onReady={(m) => { mapRef.current = m; setMapObj(m) }}
           scanning={detecting} reveal={reveal} unitTypes={unitTypes}
           changes={change?.patches} changeReveal={changeReveal} changeOn={changeOn} selectedChange={selChange} onChangeClick={focusChange}
           imageOverlays={cnnOn ? cnn?.overlays : null} />
@@ -368,7 +372,7 @@ export default function Workspace() {
                 activeClass={activeClass} setActiveClass={setActiveClass} selectedPatch={selectedPatch} pickPatch={pickPatch}
                 useWhole={useWhole} settings={settings} setSettings={setSettings} system={system}
                 onRun={runAnalysis} running={job?.status === 'running'} stale={run?.stale}
-                onClear={() => { setGeometry(null); setDetection(null); setSelectedPatch(null); setChange(null); chgSeq.current++; setChangeBusy(false); setCnn(null); cnnSeq.current++; setCnnBusy(false) }}
+                onClear={() => { setZoneId(null); setGeometry(null); setDetection(null); setSelectedPatch(null); setChange(null); chgSeq.current++; setChangeBusy(false); setCnn(null); cnnSeq.current++; setCnnBusy(false) }}
                 onRedetect={() => { if (geometry) { detect(geometry); detectChange(geometry); detectCnn(geometry) } }}
                 types={shownTypes} typesBusy={typesBusy} unitTypes={unitTypes} onExplain={() => setAi('detect')}
                 changeCard={geometry && <><ChangeCard change={change} busy={changeBusy} error={changeErr} onFocus={focusChange} selected={selChange}
@@ -395,7 +399,9 @@ export default function Workspace() {
 
         {dz && <DisasterPanel map={mapObj} feed={feed} region={dzRegion} setRegion={setDzRegion} geometry={geometry} drawing={drawing} frame={dzFrame || !geometry}
           plumeElsewhere={!!(flow?.ok && flow.transport && flowOn && flowView === 'hours')}
-          onClose={() => toggleDz(false)} onGuide={setGuide} onUseZone={useZone} onStatus={geometry ? () => setTab('status') : null} />}
+          onClose={() => toggleDz(false)} onGuide={setGuide} onUseZone={useZone} focusId={zoneId} onStatus={geometry ? () => setTab('status') : null} />}
+
+        {geometry && !drawing && <button className="nc-home" onClick={() => setFitKey((k) => k + 1)} title="Zoom back to the analysed area"><LocateFixed size={15} /> My area</button>}
 
         {drawing && <div className="draw-hint">{mapRef.current && mapRef.current.getZoom() < 9 ? 'Search or zoom to your site first, then click to add points' : 'Click to add points · click the first point or double-click to finish · Esc to cancel'}</div>}
 
