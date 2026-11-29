@@ -53,6 +53,9 @@ def _iso(d: date) -> str:
     return d.isoformat()
 
 
+MIN_AFTER_DAYS = 30     # shortest 'after' window that reliably holds clear Sentinel-1/2 passes
+
+
 def windows(event: dict | None = None, today: date | None = None) -> dict:
     today = today or date.today()
     if event and event.get("time"):
@@ -61,12 +64,23 @@ def windows(event: dict | None = None, today: date | None = None) -> dict:
         except ValueError:
             ev = None
         if ev and ev <= today:
-            after_end = min(ev + timedelta(days=90), today)
-            if (after_end - ev).days < 12:          # too soon after the event for clear imagery: widen
-                after_end = today
-            return {"basis": "event", "event": {k: event.get(k) for k in ("id", "title", "type", "time", "place", "source")},
-                    "before": {"start": _iso(ev - timedelta(days=120)), "end": _iso(ev - timedelta(days=1))},
-                    "after": {"start": _iso(ev), "end": _iso(after_end + timedelta(days=1))}}
+            after_start, after_end, note = ev, min(ev + timedelta(days=90), today), None
+            if (after_end - ev).days < MIN_AFTER_DAYS:
+                # Too recent for satellites to have passed (Sentinel-2 revisits every ~5 days, Sentinel-1 every 6-12, and
+                # clouds hide many passes), or an ongoing alert with no start date (a volcano's MAGMA level is dated when it
+                # is read). An 'after' window of a day or two holds no images, so every pixel compared as 'no change'.
+                # Compare the last MIN_AFTER_DAYS days with the four months before them instead, and say so.
+                after_start, after_end = min(ev, today - timedelta(days=MIN_AFTER_DAYS)), today
+                age = (today - ev).days
+                ago = "less than a day" if age < 1 else f"only {age} day{'' if age == 1 else 's'}"
+                note = (f"The event is {ago} old (or an ongoing alert with no start date), too recent "
+                        f"for clear satellite passes. Comparing the last {MIN_AFTER_DAYS} days with the 4 months before; "
+                        "run it again in 1-2 weeks to see the event itself.")
+            return {"basis": "event", "event": {k: event.get(k) for k in ("id", "title", "type", "time", "place", "source",
+                                                                           "lon", "lat", "severity", "magnitude")},
+                    "note": note,
+                    "before": {"start": _iso(after_start - timedelta(days=120)), "end": _iso(after_start)},          # end dates are exclusive
+                    "after": {"start": _iso(after_start), "end": _iso(after_end + timedelta(days=1))}}
     a0 = today - timedelta(days=75)
     return {"basis": "season", "event": None,
             "before": {"start": _iso(a0 - timedelta(days=365)), "end": _iso(today - timedelta(days=365) + timedelta(days=1))},
@@ -252,6 +266,7 @@ def assemble(r: dict, feats: list, w: dict, ha: float, vscale: int, tiles: dict,
         patches.append({"id": f"chg-{i}", "code": code, "key": c[1], "label": c[2], "color": c[3], "affected": c[4],
                         "area_ha": round(float(p.get("ha") or 0), 2), "co2e_t": round(float(p.get("co2") or 0), 1),
                         "centroid": [round(cx, 5), round(cy, 5)], "geometry": f["geometry"]})
+    zone = _event_zone(w, patches)
     top = max(aff, key=lambda c: c["area_ha"], default=None)
     if a_ha <= 0:
         headline = "No affected land detected between the two windows"
@@ -263,7 +278,7 @@ def assemble(r: dict, feats: list, w: dict, ha: float, vscale: int, tiles: dict,
                      "pct_of_green": round(100 * a_ha / green, 2) if green else None,
                      "co2e_t": round(a_co2, 1), "co2e_ci90_t": round(Z90 * math.sqrt(sum((c["co2e_ci90_t"] / Z90) ** 2 for c in aff)), 1)},
         "stable_ha": round(stable[0], 2), "green_before_ha": round(green, 2) if green else None,
-        "classes": classes, "patches": patches, "n_patches": len(patches),
+        "classes": classes, "patches": patches, "n_patches": len(patches), "event_zone": zone,
         "indices": {"d_ndvi_mean": _r(r.get("d_ndvi"), 3), "dnbr_mean": _r(r.get("dnbr"), 3)},
         "scenes": r.get("n") or {}, "tiles": tiles, "thresholds": T, "vector_scale_m": vscale,
         "method": ("Pixel-wise before/after comparison: Sentinel-2 dNDVI, dNBR and MNDWI (Cloud Score+ masked medians), "
@@ -273,6 +288,37 @@ def assemble(r: dict, feats: list, w: dict, ha: float, vscale: int, tiles: dict,
                     "RADD alerts (Reiche et al. 2021)", "JRC Global Surface Water", "GEDI L4B (Dubayah et al.)",
                     "ESA WorldCover 2021 v200 (Zanaga et al. 2022)"],
     }
+
+
+def _event_zone(w: dict, patches: list) -> dict | None:
+    """For a volcano, which outlined changes lie inside its exclusion zone (where lava or pyroclastic flows act) and
+    which lie elsewhere (season, farming, clearing: not the volcano). Ash outside the zone coats leaves but rarely kills."""
+    ev = w.get("event") or {}
+    if ev.get("type") != "volcano" or ev.get("lon") is None or ev.get("lat") is None:
+        return None
+    from .footprint import VOLCANO_KM
+    mag = str(ev.get("magnitude") or "")
+    lv = next((k for k in ("IV", "III", "II") if f"Level {k}" in mag or f"level {k}" in mag), None)
+    lv = lv or {3: "IV", 2: "III"}.get(int(ev.get("severity") or 1), "II")
+    r_km = max(VOLCANO_KM.get(lv, 2.0), 2.0)
+    lon0, lat0 = float(ev["lon"]), float(ev["lat"])
+
+    def km(lon, lat):
+        p1, p2 = math.radians(lat0), math.radians(lat)
+        a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon - lon0) / 2) ** 2
+        return 12742 * math.asin(math.sqrt(a))
+
+    inside = outside = 0.0
+    for p in patches:
+        if not p.get("affected"):
+            continue
+        p["in_volcano_zone"] = km(*p["centroid"]) <= r_km
+        if p["in_volcano_zone"]:
+            inside += p["area_ha"]
+        else:
+            outside += p["area_ha"]
+    return {"name": f"{r_km:g} km exclusion zone (alert Level {lv})", "radius_km": r_km, "level": lv,
+            "inside_ha": round(inside, 2), "outside_ha": round(outside, 2)}
 
 
 def _r(v, n):

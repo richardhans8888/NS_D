@@ -323,7 +323,7 @@ export default function Workspace() {
   })()
   const useZone = (e) => {
     const g = circle(e.lon, e.lat, e.radius_km)
-    setSelectedPatch(null); setArea(g); setZoneId(e.id)
+    setDrawing(false); setSelectedPatch(null); setArea(g); setZoneId(e.id)
     toast(`Project area set to the ${e.radius_km} km impact zone of ${e.title}`)
   }
 

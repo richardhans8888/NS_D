@@ -371,19 +371,39 @@ def _volcano(ev: dict, out: dict) -> None:
     pt = ee.Geometry.Point([lon, lat])
     excl = ring(lon, lat, r_km)
     out["layers"].append({"id": "excl", "label": f"Exclusion zone {r_km:g} km (typical for alert Level {lv}; check the MAGMA bulletin)",
-                          "kind": "line", "color": "#ff5e3a", "dash": True, "data": fc([poly(excl, kind="excl")])})
+                          "kind": "fill", "color": "#ff5e3a", "opacity": 0.22, "data": fc([poly(excl, kind="excl")])})
     w = wind(lon, lat, "500hPa") or wind(lon, lat, "10m")
     out["wind"] = w
     pl, marks = plume(lon, lat, w, "ash and gas", cap_km=400)
     if pl:
-        out["layers"].append({"id": "plume", "label": f"Ash and gas drift, next 24 h (wind {w['level']})", "kind": "plume", "color": "#c8b6a6", "data": pl})
+        erupting = lv in ("III", "IV")
+        out["layers"].append({"id": "plume", "kind": "plume", "color": "#c8b6a6", "data": pl,
+                              "label": (f"Ash and gas drift, next 24 h (wind forecast, {w['level']})" if erupting else
+                                        f"If it erupts: where ash and gas would drift, next 24 h (wind forecast, {w['level']})")})
         out["marks"] = marks
+        # Where the ash lands: the first 60 km downwind, the same corridor the zone statistics below are taken over.
+        # Drawn as an area so the map shows which forest is affected, not only the thin drift line.
+        out["layers"].append({"id": "ashzone", "label": ("Ash-fall corridor, first 60 km downwind (forest may look damaged here)" if erupting else
+                                                         "If it erupts: where ash would fall today, first 60 km downwind (wind forecast)"),
+                              "kind": "fill", "color": "#f4a259", "opacity": 0.24,
+                              "data": fc([poly(cone(lon, lat, w["toward_deg"], min(60, marks[-1]["km"]), 20), kind="ash")])})
 
     def so2():
         img = ee.ImageCollection(S5P_SO2).select("SO2_column_number_density").filterDate(_iso(_now() - timedelta(days=3)), _iso(_now() + timedelta(days=1))).mean()
         vis = {"min": 0.0005, "max": 0.005, "palette": ["#2b2d42", "#8d99ae", "#f4d35e", "#ee6c4d"]}
         out["layers"].append({"id": "so2", "label": "Volcanic gas: sulphur dioxide seen by Sentinel-5P, last 3 days", "kind": "raster",
                               "tiles": _tile(img.updateMask(img.gte(0.0005)), vis), "opacity": 0.6, "legend": {**vis, "unit": "mol/m²"}})
+
+    def aer():
+        # Observed, not forecast: Sentinel-5P's absorbing aerosol index rises above ~1 where ash or smoke is in the air.
+        # Shown only where it is high, so a quiet volcano draws nothing and a real eruption shows its actual plume.
+        area = pt.buffer(300000)
+        img = (ee.ImageCollection(S5P_AER).select("absorbing_aerosol_index").filterBounds(area)
+               .filterDate(_iso(_now() - timedelta(days=3)), _iso(_now() + timedelta(days=1))).max())
+        vis = {"min": 1, "max": 4, "palette": ["#fde68a", "#f59e0b", "#b45309", "#5b2a0c"]}
+        out["layers"].append({"id": "aer", "label": "Ash and smoke actually seen by Sentinel-5P, last 3 days (aerosol index above 1)",
+                              "kind": "raster", "tiles": _tile(img.updateMask(img.gte(1)).clip(area), vis), "opacity": 0.55,
+                              "legend": {**vis, "unit": "index"}})
 
     def hot():
         col = ee.ImageCollection(D.FIRMS).filterDate(_iso(_now() - timedelta(days=7)), _iso(_now() + timedelta(days=1))).select("T21")
@@ -402,8 +422,8 @@ def _volcano(ev: dict, out: dict) -> None:
         g = ee.Geometry.Polygon([cone(lon, lat, w["toward_deg"], min(60, marks[-1]["km"]), 20)])
         return zone_stats(ee.Image(1).clip(g), g, 100)
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        futs = {k: pool.submit(fn) for k, fn in (("so2", so2), ("hot", hot), ("excl", z_excl), ("ash", z_ash))}
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        futs = {k: pool.submit(fn) for k, fn in (("so2", so2), ("aer", aer), ("hot", hot), ("excl", z_excl), ("ash", z_ash))}
     res = {}
     for k, f in futs.items():
         try:

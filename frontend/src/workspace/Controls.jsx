@@ -164,7 +164,7 @@ export default function Controls({ project, geometry, detection, detecting, acti
       </div>
 
       <div className="run-row">
-        <button className="btn btn-primary btn-block" style={{ flex: 1 }} disabled={!geometry || running || detecting} onClick={onRun}>
+        <button className="btn btn-primary btn-block" style={{ flex: 1 }} disabled={!geometry || running} onClick={onRun} title={detecting ? 'The map preview is still loading; the analysis does not need it' : undefined}>
           {running ? <><Spinner /> Running…</> : <><Play size={15} fill="#fff" /> Run Analysis</>}
         </button>
         <button className="btn btn-ghost btn-square" title="Reset windows to defaults" onClick={() => setSettings((s) => ({ ...s, params: null }))} style={{ background: 'var(--elev-2)', width: 46 }}><RotateCcw size={16} /></button>

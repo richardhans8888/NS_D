@@ -57,24 +57,26 @@ export default function NewProjectModal({ onClose, initial = 'upload' }) {
       if (start === 'case') p = await post(`/api/projects/from-case/${caseId}`)
       else {
         const body = { name: name || 'Untitled land', ecosystem: eco, standard: std }
-        if (start === 'upload') {
+        if (start === 'upload' && land) {
           body.geometry = land.geometry
           body.settings = { land: { ...d, file: land.fileName, area_ha: Math.round(land.ha * 100) / 100, attributes: land.props } }
+        } else if (start === 'upload') {
+          body.settings = { land: { ...d } }      // no boundary file yet: keep the details and draw the land on the map
         }
         p = await post('/api/projects', body)
       }
-      nav(`/analyze/${p.id}`, { state: { start } })
+      nav(`/analyze/${p.id}`, { state: { start: start === 'upload' && !land ? 'draw' : start } })
     } catch (e) { toast(e.message, { error: true }); setBusy(false) }
   }
 
   const set = (k) => (e) => setD({ ...d, [k]: e.target.value })
-  const canCreate = start !== 'upload' || land
+  const canCreate = true    // upload without a file opens the map in draw mode
 
   return (
     <Modal title="New project" width={660}
       sub={start === 'upload' ? 'Upload the land boundary and its details. The map opens on your land and finds the green areas to analyse.' : 'Every project keeps its area, settings and every analysis run in your database.'}
       onClose={onClose}
-      foot={<><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !canCreate} onClick={create}>{busy ? 'Creating…' : start === 'upload' ? 'Create & open my land' : 'Create project'}</button></>}>
+      foot={<><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !canCreate} onClick={create}>{busy ? 'Creating…' : start === 'upload' ? (land ? 'Create & open my land' : 'Create & draw it on the map') : 'Create project'}</button></>}>
       <div className="option-grid" style={{ marginBottom: 18 }}>
         {[['upload', Upload, 'Upload my land', 'Shapefile, KML/KMZ or GeoJSON'], ['draw', PenTool, 'Draw on map', 'Outline it by hand or auto-detect'], ['case', FlaskConical, 'Stress-test case', 'One of the 28 research cases']].map(([k, Ic, t, s]) => (
           <button key={k} className={'option' + (start === k ? ' on' : '')} onClick={() => setStart(k)}><Ic size={18} /><b>{t}</b><span>{s}</span></button>

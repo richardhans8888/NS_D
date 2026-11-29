@@ -3,7 +3,8 @@ import { Spinner } from '../components/ui'
 import { num } from '../format'
 
 const d = (s) => (s ? new Date(s + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' }) : '—')
-const prev = (s) => { if (!s) return s; const x = new Date(s + 'T00:00:00'); x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10) }
+// the window's end date is exclusive: show the day before it. Done in UTC so a UTC+7 clock does not shift it back a second day.
+const prev = (s) => { if (!s) return s; const x = new Date(s + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10) }
 export function co2(t) {
   if (t == null) return '—'
   if (t >= 1e6) return `${(t / 1e6).toFixed(2)} Mt`
@@ -35,11 +36,18 @@ export default function ChangeCard({ change, busy, error, onFocus, selected, lay
               <ArrowRight size={14} />
               <div><small>After</small><b>{d(w.after.start)} – {d(prev(w.after.end))}</b></div>
             </div>
+            {w.note && <div className="src" style={{ marginTop: 8 }}>{w.note}</div>}
           </div>
           <div className="chg-kpi">
             <div><span>Affected land</span><b className="num">{hha(a.area_ha)} <em>ha</em></b><small>{a.pct_of_area}% of the area{a.pct_of_green != null ? ` · ${a.pct_of_green}% of green` : ''}</small></div>
             <div><span>Carbon in affected parts</span><b className="num">{co2(a.co2e_t)} <em>CO₂e</em></b><small>± {co2(a.co2e_ci90_t)} (90%) · stock exposed</small></div>
           </div>
+          {change.event_zone && (
+            <div className="src" style={{ marginTop: 10 }}>
+              <b>{hha(change.event_zone.inside_ha)} ha</b> of the outlined changes lie inside the volcano’s {change.event_zone.name}.
+              {' '}<b>{hha(change.event_zone.outside_ha)} ha</b> lie outside it: season, farming or clearing, not the volcano.
+            </div>
+          )}
           {shown.length > 0 ? (
             <div className="chg-rows">
               {shown.map((c) => (
@@ -52,7 +60,9 @@ export default function ChangeCard({ change, busy, error, onFocus, selected, lay
                 </div>
               ))}
             </div>
-          ) : <div className="chg-busy">No change above the thresholds between the two windows.</div>}
+          ) : <div className="chg-busy">{change.scenes && !change.scenes.s2_after && !change.scenes.s1_after
+            ? 'No satellite images in the after window yet, so nothing can be compared. Try again once Sentinel-1/2 have passed.'
+            : 'No change above the thresholds between the two windows.'}</div>}
           {patches.length > 0 && (
             <div className="chg-list">
               <div className="dt-head"><span>Largest affected parts</span><span className="faint">{change.n_patches} mapped</span></div>
