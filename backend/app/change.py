@@ -266,7 +266,7 @@ def assemble(r: dict, feats: list, w: dict, ha: float, vscale: int, tiles: dict,
         patches.append({"id": f"chg-{i}", "code": code, "key": c[1], "label": c[2], "color": c[3], "affected": c[4],
                         "area_ha": round(float(p.get("ha") or 0), 2), "co2e_t": round(float(p.get("co2") or 0), 1),
                         "centroid": [round(cx, 5), round(cy, 5)], "geometry": f["geometry"]})
-    zone = _event_zone(w, patches)
+    zone = _event_zone(w, patches, a_ha)
     top = max(aff, key=lambda c: c["area_ha"], default=None)
     if a_ha <= 0:
         headline = "No affected land detected between the two windows"
@@ -290,7 +290,7 @@ def assemble(r: dict, feats: list, w: dict, ha: float, vscale: int, tiles: dict,
     }
 
 
-def _event_zone(w: dict, patches: list) -> dict | None:
+def _event_zone(w: dict, patches: list, total_ha: float) -> dict | None:
     """For a volcano, which outlined changes lie inside its exclusion zone (where lava or pyroclastic flows act) and
     which lie elsewhere (season, farming, clearing: not the volcano). Ash outside the zone coats leaves but rarely kills."""
     ev = w.get("event") or {}
@@ -308,15 +308,17 @@ def _event_zone(w: dict, patches: list) -> dict | None:
         a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon - lon0) / 2) ** 2
         return 12742 * math.asin(math.sqrt(a))
 
-    inside = outside = 0.0
+    # Inside: the outlined affected patches whose centre lies in the zone. Outside: all other affected land, so the two
+    # add up to the card's total (small changes are counted in the total but not outlined as patches).
+    inside = 0.0
     for p in patches:
         if not p.get("affected"):
             continue
         p["in_volcano_zone"] = km(*p["centroid"]) <= r_km
         if p["in_volcano_zone"]:
             inside += p["area_ha"]
-        else:
-            outside += p["area_ha"]
+    inside = min(inside, total_ha)
+    outside = max(0.0, total_ha - inside)
     return {"name": f"{r_km:g} km exclusion zone (alert Level {lv})", "radius_km": r_km, "level": lv,
             "inside_ha": round(inside, 2), "outside_ha": round(outside, 2)}
 

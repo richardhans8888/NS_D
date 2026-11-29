@@ -44,8 +44,8 @@ export default function ChangeCard({ change, busy, error, onFocus, selected, lay
           </div>
           {change.event_zone && (
             <div className="src" style={{ marginTop: 10 }}>
-              <b>{hha(change.event_zone.inside_ha)} ha</b> of the outlined changes lie inside the volcano’s {change.event_zone.name}.
-              {' '}<b>{hha(change.event_zone.outside_ha)} ha</b> lie outside it: season, farming or clearing, not the volcano.
+              <b>{hha(change.event_zone.inside_ha)} ha</b> of the affected land lies inside the volcano’s {change.event_zone.name}.
+              {' '}<b>{hha(change.event_zone.outside_ha)} ha</b> lies outside it: season, farming or clearing, not the volcano.
             </div>
           )}
           {shown.length > 0 ? (
